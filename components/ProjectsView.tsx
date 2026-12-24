@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
+import { EditProjectDialog } from "@/components/EditProjectDialog";
+import { SprintDialog } from "@/components/SprintDialog";
 import { showToast } from "@/lib/client-toast";
 
 export type ProjectSummary = {
@@ -23,17 +25,43 @@ export type MemberItem = {
   isSelf: boolean;
 };
 
+export type SprintItem = {
+  id: string;
+  name: string;
+  goal: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+  canDelete: boolean;
+};
+
 export type SelectedProjectDetails = {
   id: string;
   name: string;
   startDate: string;
   endDate: string;
+  dailyTime: string;
+  weeklyTime: string;
   canManageMembers: boolean;
-  canManageSprint: boolean;
-  nextSprintName: string | null;
+  canManageProject: boolean;
+  canManageSprints: boolean;
+  sprints: SprintItem[];
   members: MemberItem[];
   activeSprint: { name: string; goal: string; startDate: string; endDate: string } | null;
 };
+
+const SPRINT_STATUS_META: Record<string, { label: string; tone: string }> = {
+  PLANNED: { label: "Dự kiến", tone: "" },
+  ACTIVE: { label: "Đang chạy", tone: "indigo" },
+  COMPLETED: { label: "Đã kết thúc", tone: "emerald" },
+};
+
+function addDaysToDate(dateStr: string, days: number): string {
+  const date = new Date(`${dateStr}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  const pad = (value: number) => (value < 10 ? `0${value}` : `${value}`);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 const ROLE_LABELS: Record<string, { label: string; tone: string }> = {
   LEADER: { label: "Leader", tone: "leader" },
@@ -172,10 +200,16 @@ export function ProjectsView({
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [busyProject, setBusyProject] = useState<string | null>(null);
-  const [busyAdvance, setBusyAdvance] = useState(false);
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [sprintDialog, setSprintDialog] = useState<
+    { mode: "create" } | { mode: "edit"; sprint: SprintItem } | null
+  >(null);
+  const [busySprintId, setBusySprintId] = useState<string | null>(null);
+  const [projectEditOpen, setProjectEditOpen] = useState(false);
+  const [busyProjectDelete, setBusyProjectDelete] = useState(false);
+  const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
   const router = useRouter();
 
   async function removeMember(member: MemberItem) {
@@ -229,20 +263,90 @@ export function ProjectsView({
     }
   }
 
-  async function advance() {
-    if (!selected?.activeSprint || !selected.nextSprintName || busyAdvance) return;
-    if (!window.confirm(`Kết thúc ${selected.activeSprint.name} và bắt đầu ${selected.nextSprintName}?`)) return;
-    setBusyAdvance(true);
+  async function activateSprintAction(sprint: SprintItem) {
+    if (!selected || busySprintId) return;
+    if (
+      !window.confirm(
+        `Kích hoạt ${sprint.name}? Sprint đang chạy hiện tại sẽ chuyển sang trạng thái đã kết thúc.`,
+      )
+    ) {
+      return;
+    }
+    setBusySprintId(sprint.id);
     try {
-      const response = await fetch(`/api/projects/${selected.id}/sprint/advance`, { method: "POST" });
-      const data = (await response.json().catch(() => ({}))) as { error?: string; started?: { name: string } };
-      if (!response.ok) throw new Error(data.error ?? "Không chuyển được sprint.");
-      showToast(`Đã chuyển sang ${data.started?.name ?? selected.nextSprintName}.`);
+      const response = await fetch(`/api/projects/${selected.id}/sprints/${sprint.id}/activate`, {
+        method: "POST",
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Không kích hoạt được sprint.");
+      showToast(`Đã kích hoạt ${sprint.name}.`);
       router.refresh();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không chuyển được sprint.");
+      showToast(err instanceof Error ? err.message : "Không kích hoạt được sprint.");
     } finally {
-      setBusyAdvance(false);
+      setBusySprintId(null);
+    }
+  }
+
+  async function removeSprintAction(sprint: SprintItem) {
+    if (!selected || busySprintId) return;
+    if (!window.confirm(`Xóa ${sprint.name}?`)) return;
+    setBusySprintId(sprint.id);
+    try {
+      const response = await fetch(`/api/projects/${selected.id}/sprints/${sprint.id}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Không xóa được sprint.");
+      showToast(`Đã xóa ${sprint.name}.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không xóa được sprint.");
+    } finally {
+      setBusySprintId(null);
+    }
+  }
+
+  async function removeProject() {
+    if (!selected || busyProjectDelete) return;
+    if (
+      !window.confirm(
+        `Xóa dự án "${selected.name}"? Toàn bộ ticket, Daily, Rủi ro/Vấn đề, Retro của dự án sẽ bị xóa. Tài khoản thành viên vẫn được giữ.`,
+      )
+    ) {
+      return;
+    }
+    setBusyProjectDelete(true);
+    try {
+      const response = await fetch(`/api/projects/${selected.id}`, { method: "DELETE" });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Không xóa được dự án.");
+      showToast("Đã xóa dự án.");
+      window.location.assign("/projects");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không xóa được dự án.");
+      setBusyProjectDelete(false);
+    }
+  }
+
+  async function changeRole(member: MemberItem, role: string) {
+    if (!selected || changingRoleId) return;
+    setChangingRoleId(member.id);
+    try {
+      const response = await fetch(`/api/projects/${selected.id}/members/${member.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Không đổi được vai trò.");
+      showToast(`Đã đổi vai trò của ${member.name}.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không đổi được vai trò.");
+      router.refresh();
+    } finally {
+      setChangingRoleId(null);
     }
   }
 
@@ -263,6 +367,10 @@ export function ProjectsView({
     }
   }
 
+  const lastSprint = selected?.sprints[selected.sprints.length - 1] ?? null;
+  const defaultSprintStart = lastSprint ? addDaysToDate(lastSprint.endDate, 1) : today;
+  const defaultSprintEnd = addDaysToDate(defaultSprintStart, 6);
+
   return (
     <>
       <header className="page-head">
@@ -279,6 +387,21 @@ export function ProjectsView({
             <Link className="btn ghost" href="/daily">
               Vào Daily
             </Link>
+          )}
+          {selected && selected.canManageProject && (
+            <>
+              <button className="btn ghost" type="button" onClick={() => setProjectEditOpen(true)}>
+                Sửa dự án
+              </button>
+              <button
+                className="btn ghost"
+                type="button"
+                disabled={busyProjectDelete}
+                onClick={() => void removeProject()}
+              >
+                {busyProjectDelete ? "Đang xóa…" : "Xóa dự án"}
+              </button>
+            </>
           )}
           {projects.length > 0 && (
             <button className="btn primary" type="button" onClick={() => setCreateOpen(true)}>
@@ -354,28 +477,83 @@ export function ProjectsView({
         </>
       )}
 
-      {selected && selected.activeSprint && (
-        <div className="panel" style={{ marginBottom: 12 }}>
-          <div className="panel-head">
-            <h2>{selected.activeSprint.name} · đang chạy</h2>
-            {selected.canManageSprint && selected.nextSprintName ? (
-              <button className="btn ghost sm" type="button" disabled={busyAdvance} onClick={() => void advance()}>
-                {busyAdvance ? "Đang chuyển…" : `Kết thúc sprint & bắt đầu ${selected.nextSprintName}`}
+      {selected && (
+        <div className="panel" style={{ padding: 0, overflow: "hidden", marginBottom: 12 }}>
+          <div className="panel-head" style={{ padding: "12px 14px", marginBottom: 0 }}>
+            <h2>Sprint ({selected.sprints.length})</h2>
+            {selected.canManageSprints && (
+              <button
+                className="btn primary sm"
+                type="button"
+                onClick={() => setSprintDialog({ mode: "create" })}
+              >
+                + Thêm sprint
               </button>
-            ) : selected.nextSprintName ? (
-              <span className="chip">{selected.nextSprintName} kế tiếp</span>
-            ) : (
-              <span className="chip">Sprint cuối</span>
             )}
           </div>
-          <p className="goal-text" style={{ marginBottom: 6 }}>
-            Mục tiêu: {selected.activeSprint.goal}
+          <p className="form-hint" style={{ padding: "0 14px 10px" }}>
+            Kích hoạt một sprint dự kiến sẽ kết thúc sprint đang chạy. Chỉ xóa được sprint chưa có dữ liệu.
           </p>
-          <div className="kv">
-            <span>Thời gian</span>
-            <b>
-              {selected.activeSprint.startDate} – {selected.activeSprint.endDate}
-            </b>
+          {selected.sprints.length === 0 && (
+            <p className="muted" style={{ padding: "0 14px 12px" }}>
+              Chưa có sprint.
+            </p>
+          )}
+          <div className="sprint-list">
+            {selected.sprints.map((sprint) => {
+              const meta = SPRINT_STATUS_META[sprint.status] ?? {
+                label: sprint.status,
+                tone: "",
+              };
+              return (
+                <div
+                  className={`sprint-item${sprint.status === "ACTIVE" ? " is-active" : ""}`}
+                  key={sprint.id}
+                >
+                  <div className="sprint-info">
+                    <div className="sprint-title">
+                      {sprint.name}
+                      <span className={`chip ${meta.tone}`.trim()}>{meta.label}</span>
+                    </div>
+                    <div className="sprint-dates">
+                      {sprint.startDate} – {sprint.endDate}
+                    </div>
+                    <div className="sprint-goal">Mục tiêu: {sprint.goal}</div>
+                  </div>
+                  {selected.canManageSprints && (
+                    <div className="sprint-actions">
+                      {sprint.status === "PLANNED" && (
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busySprintId === sprint.id}
+                          onClick={() => void activateSprintAction(sprint)}
+                        >
+                          {busySprintId === sprint.id ? "…" : "Kích hoạt"}
+                        </button>
+                      )}
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        onClick={() => setSprintDialog({ mode: "edit", sprint })}
+                      >
+                        Sửa
+                      </button>
+                      {sprint.canDelete && (
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busySprintId === sprint.id}
+                          onClick={() => void removeSprintAction(sprint)}
+                        >
+                          {busySprintId === sprint.id ? "…" : "Xóa"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -408,7 +586,23 @@ export function ProjectsView({
                   <br />
                   <span className="member-mail">{member.email}</span>
                 </span>
-                <span className="member-role">{rolePill(member.role)}</span>
+                <span className="member-role">
+                  {selected.canManageMembers && !member.isSelf ? (
+                    <select
+                      className="role-select"
+                      aria-label={`Vai trò của ${member.name}`}
+                      value={member.role}
+                      disabled={changingRoleId === member.id}
+                      onChange={(event) => void changeRole(member, event.target.value)}
+                    >
+                      <option value="DEVELOPER">Developer</option>
+                      <option value="LEADER">Leader</option>
+                      <option value="PRODUCT_OWNER">Product Owner</option>
+                    </select>
+                  ) : (
+                    rolePill(member.role)
+                  )}
+                </span>
                 {selected.canManageMembers && (
                   <button
                     className="btn ghost sm"
@@ -438,6 +632,31 @@ export function ProjectsView({
       )}
 
       {createOpen && <CreateProjectDialog today={today} onClose={() => setCreateOpen(false)} />}
+
+      {projectEditOpen && selected && (
+        <EditProjectDialog
+          project={{
+            id: selected.id,
+            name: selected.name,
+            startDate: selected.startDate,
+            endDate: selected.endDate,
+            dailyTime: selected.dailyTime,
+            weeklyTime: selected.weeklyTime,
+          }}
+          onClose={() => setProjectEditOpen(false)}
+        />
+      )}
+
+      {sprintDialog && selected && (
+        <SprintDialog
+          projectId={selected.id}
+          mode={sprintDialog.mode}
+          sprint={sprintDialog.mode === "edit" ? sprintDialog.sprint : undefined}
+          defaultStartDate={defaultSprintStart}
+          defaultEndDate={defaultSprintEnd}
+          onClose={() => setSprintDialog(null)}
+        />
+      )}
     </>
   );
 }

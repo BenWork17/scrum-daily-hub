@@ -22,7 +22,27 @@ export default async function ProjectsPage() {
 
   const memberships = await prisma.projectMember.findMany({
     where: { userId: user.id },
-    include: { project: { include: { sprints: { orderBy: { startDate: "asc" } } } } },
+    include: {
+      project: {
+        include: {
+          sprints: {
+            orderBy: { startDate: "asc" },
+            include: {
+              _count: {
+                select: {
+                  tickets: true,
+                  dailySessions: true,
+                  risks: true,
+                  issues: true,
+                  retroSessions: true,
+                  actionItems: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
   });
   memberships.sort((a, b) => a.project.name.localeCompare(b.project.name, "vi"));
 
@@ -60,23 +80,39 @@ export default async function ProjectsPage() {
       project.sprints.find((sprint) => sprint.status === "ACTIVE") ??
       project.sprints[project.sprints.length - 1] ??
       null;
-    const nextSprint = activeSprint
-      ? project.sprints.find(
-          (sprint) => sprint.status === "PLANNED" && sprint.startDate > activeSprint.startDate,
-        ) ?? null
-      : null;
-    const canManageSprint = activeSprint
+    const canManageProject =
+      selectedMembership.role === "LEADER" || selectedMembership.role === "PRODUCT_OWNER";
+    const canManageSprints = activeSprint
       ? await canManageDaily(user.id, project.id, activeSprint.id)
-      : false;
+      : canManageProject;
+
     selected = {
       id: project.id,
       name: project.name,
       startDate: project.startDate,
       endDate: project.endDate,
-      canManageMembers:
-        selectedMembership.role === "LEADER" || selectedMembership.role === "PRODUCT_OWNER",
-      canManageSprint,
-      nextSprintName: nextSprint?.name ?? null,
+      dailyTime: project.dailyTime,
+      weeklyTime: project.weeklyTime,
+      canManageMembers: canManageProject,
+      canManageProject,
+      canManageSprints,
+      sprints: project.sprints.map((sprint) => ({
+        id: sprint.id,
+        name: sprint.name,
+        goal: sprint.goal,
+        startDate: sprint.startDate,
+        endDate: sprint.endDate,
+        status: sprint.status,
+        canDelete:
+          sprint.status !== "ACTIVE" &&
+          sprint._count.tickets +
+            sprint._count.dailySessions +
+            sprint._count.risks +
+            sprint._count.issues +
+            sprint._count.retroSessions +
+            sprint._count.actionItems ===
+            0,
+      })),
       members: members.map((member) => ({
         id: member.userId,
         name: member.user.name,

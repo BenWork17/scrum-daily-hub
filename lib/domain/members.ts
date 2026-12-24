@@ -92,6 +92,36 @@ export async function addProjectMember(input: {
   };
 }
 
+/** Leader/PO đổi vai trò thành viên trong dự án (không tự đổi vai trò của chính mình). */
+export async function updateMemberRole(input: {
+  projectId: string;
+  actorId: string;
+  memberId: string;
+  role?: string | null;
+}) {
+  const actorMembership = await getMembership(input.actorId, input.projectId);
+  if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+  if (actorMembership.role !== "LEADER" && actorMembership.role !== "PRODUCT_OWNER") {
+    throw new DomainError("Chỉ Leader hoặc Product Owner được đổi vai trò thành viên", 403);
+  }
+  if (input.actorId === input.memberId) {
+    throw new DomainError("Không thể tự đổi vai trò của chính mình", 400);
+  }
+  if (!input.role || !(PROJECT_ROLES as readonly string[]).includes(input.role)) {
+    throw new DomainError("Vai trò không hợp lệ", 400);
+  }
+  const target = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId: input.projectId, userId: input.memberId } },
+  });
+  if (!target) throw new DomainError("Thành viên không thuộc dự án này", 404);
+  if (target.role === input.role) return target;
+
+  return prisma.projectMember.update({
+    where: { id: target.id },
+    data: { role: input.role },
+  });
+}
+
 /**
  * Leader/PO xóa thành viên khỏi dự án. Tài khoản được giữ nguyên (không tạo trùng email
  * nếu thêm lại sau); dữ liệu lịch sử trong dự án vẫn còn, chỉ hủy phân công vai trò sprint của dự án này.
