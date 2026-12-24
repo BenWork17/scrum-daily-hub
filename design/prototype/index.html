@@ -1,0 +1,1381 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Scrum Hub — Bản gọn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#f8fafc; --surface:#ffffff; --sidebar:#0f172a;
+  --line:#e2e8f0; --line-soft:#f1f5f9;
+  --text:#0f172a; --text-2:#334155; --muted:#64748b; --faint:#94a3b8;
+  --indigo:#4f46e5; --indigo-hover:#4338ca; --indigo-soft:#eef2ff;
+  --emerald:#047857; --emerald-bg:#ecfdf5; --emerald-line:#a7f3d0;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fde68a;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --r-sm:8px; --r-md:12px; --r-lg:14px;
+  --shadow:0 1px 2px rgba(15,23,42,.04);
+  --font:'Be Vietnam Pro','Inter','Segoe UI',system-ui,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;background:var(--canvas);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+svg{display:block}
+[hidden]{display:none !important}
+:focus-visible{outline:2px solid var(--indigo);outline-offset:2px;border-radius:6px}
+::selection{background:#c7d2fe}
+.tabular{font-variant-numeric:tabular-nums}
+
+/* ---------- Sidebar ---------- */
+.sidebar{width:236px;flex:none;height:100vh;position:sticky;top:0;background:var(--sidebar);color:#cbd5e1;display:flex;flex-direction:column;padding:16px 12px 12px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:9px;padding:2px 6px 14px;color:#fff;font-weight:600;font-size:14.5px;letter-spacing:-.01em}
+.brand-mark{width:28px;height:28px;border-radius:8px;background:var(--indigo);display:grid;place-items:center;color:#fff;flex:none}
+.brand-mark svg{width:16px;height:16px}
+.project{padding:9px 10px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.18);background:rgba(255,255,255,.03);margin-bottom:14px}
+.project-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#f1f5f9;font-weight:600;font-size:12px}
+.project-top svg{width:13px;height:13px;color:#94a3b8;flex:none}
+.project-sub{display:flex;align-items:center;gap:5px;margin-top:3px;color:#94a3b8;font-size:11px}
+.project-sub .dot{width:5px;height:5px;border-radius:50%;background:#34d399}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;color:#cbd5e1;font-weight:500;font-size:12.5px;transition:background .15s,color .15s}
+.nav a svg{width:16px;height:16px;color:#94a3b8;flex:none}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a:hover svg{color:#cbd5e1}
+.nav a[aria-current="page"]{background:var(--indigo);color:#fff}
+.nav a[aria-current="page"] svg{color:#fff}
+.side-spacer{flex:1;min-height:18px}
+.legend{padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(148,163,184,.14);display:grid;gap:6px;margin-bottom:10px}
+.legend-row{display:flex;align-items:center;gap:7px;font-size:11px;color:#94a3b8;line-height:1.35}
+.legend-dot{width:7px;height:7px;border-radius:50%;flex:none}
+.legend-dot.amber{background:#f59e0b}
+.legend-dot.rose{background:#fb7185}
+.user{display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:10px;width:100%;text-align:left}
+.user:hover{background:rgba(255,255,255,.06)}
+.user .avatar{background:#334155;color:#e2e8f0}
+.user-name{color:#f1f5f9;font-weight:600;font-size:12px;line-height:1.3}
+.user-role{color:#94a3b8;font-size:11px;line-height:1.3}
+.user > svg{width:13px;height:13px;color:#64748b;margin-left:auto;flex:none}
+
+/* ---------- Shell ---------- */
+.main{flex:1;min-width:0;height:100vh;overflow-y:auto}
+.screen{display:none;max-width:1320px;margin:0 auto;padding:22px 24px 28px}
+.screen.is-active{display:block}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+.page-head h1{font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.3}
+.sub{margin-top:2px;color:var(--muted);font-size:12px}
+.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ---------- Controls ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:600;border:1px solid transparent;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.btn svg{width:15px;height:15px;flex:none}
+.btn.primary{background:var(--indigo);color:#fff}
+.btn.primary:hover{background:var(--indigo-hover)}
+.btn.ghost{background:var(--surface);border-color:var(--line);color:var(--text-2)}
+.btn.ghost:hover{background:#f8fafc;border-color:#cbd5e1}
+.btn.soft{background:var(--indigo-soft);color:var(--indigo)}
+.btn.soft:hover{background:#e0e7ff}
+.btn.sm{height:28px;padding:0 9px;font-size:11.5px;border-radius:7px}
+.btn.icon{width:30px;height:30px;padding:0}
+.chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:#f1f5f9;color:var(--muted);white-space:nowrap;line-height:1}
+.chip.amber{background:var(--amber-bg);color:var(--amber)}
+.chip.rose{background:var(--rose-bg);color:var(--rose)}
+.chip.emerald{background:var(--emerald-bg);color:var(--emerald)}
+.chip.indigo{background:var(--indigo-soft);color:var(--indigo)}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.code{font-size:10.5px;font-weight:600;color:var(--faint);letter-spacing:.02em}
+.muted{color:var(--muted)}
+.avatar{width:28px;height:28px;border-radius:999px;background:#e0e7ff;color:#4338ca;font-size:10.5px;font-weight:600;display:inline-grid;place-items:center;flex:none;letter-spacing:.01em}
+.avatar.sm{width:20px;height:20px;font-size:9px}
+.avatar.lg{width:34px;height:34px;font-size:11.5px}
+
+/* ---------- Shared strips / seg / tabs ---------- */
+.strip{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 14px;margin-bottom:12px;min-height:42px;box-shadow:var(--shadow)}
+.strip.compact{margin-bottom:14px}
+.goal{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);min-width:0}
+.goal-dot{width:7px;height:7px;border-radius:50%;background:var(--indigo);flex:none}
+.goal strong{font-weight:600;color:var(--text)}
+.metrics{display:flex;align-items:center;gap:16px;flex:none;font-size:11.5px;color:var(--muted);flex-wrap:wrap;justify-content:flex-end}
+.metrics b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;background:#f1f5f9;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
+.seg button{height:26px;padding:0 10px;border-radius:7px;font-size:11.5px;font-weight:500;color:var(--muted);white-space:nowrap;transition:background .15s,color .15s}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow)}
+.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;flex-wrap:wrap}
+.tools .hint{font-size:11.5px;color:var(--faint)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tab{height:36px;padding:0 12px;font-size:12.5px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:6px}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--indigo);border-color:var(--indigo)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px;box-shadow:var(--shadow)}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.panel-head h2{font-size:13px;font-weight:600;letter-spacing:-.01em}
+
+/* ---------- Timer ---------- */
+.timer{display:flex;align-items:center;gap:8px}
+.timer-clock{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:9px;background:var(--indigo-soft);color:var(--indigo);font-weight:600;font-variant-numeric:tabular-nums;font-size:13.5px}
+.timer-clock svg{width:15px;height:15px}
+.timer-clock.is-over{background:var(--rose-bg);color:var(--rose)}
+
+/* ---------- Daily matrix ---------- */
+.matrix-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);overflow-x:auto}
+.matrix{min-width:1040px}
+.m-head,.m-row{display:grid;grid-template-columns:196px minmax(132px,1fr) minmax(186px,1.16fr) minmax(186px,1fr) minmax(214px,1.2fr)}
+.m-head{background:#f8fafc;border-bottom:1px solid var(--line);padding:9px 0;position:sticky;top:0;z-index:2}
+.m-head > div{padding:0 12px;font-size:11px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:5px}
+.m-head > div:first-child{padding-left:16px}
+.m-head .hd-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.m-row{border-bottom:1px solid var(--line-soft)}
+.m-row:last-child{border-bottom:0}
+.m-row > div{padding:10px 12px;min-width:0}
+.m-row > div:first-child{padding-left:16px}
+.member{display:flex;align-items:flex-start;gap:9px}
+.member-name{font-weight:600;font-size:12px;line-height:1.35}
+.member-meta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px}
+.role{font-size:10px;font-weight:600;line-height:1;padding:3px 6px;border-radius:999px;background:#f1f5f9;color:#475569}
+.role.sm{background:var(--indigo-soft);color:var(--indigo)}
+.role.qa{background:var(--emerald-bg);color:var(--emerald)}
+.role.leader{background:#fef3c7;color:var(--amber)}
+.checkin{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--emerald);margin-top:5px}
+.checkin .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.done-item{display:flex;align-items:flex-start;gap:6px;font-size:11.5px;color:var(--text-2);padding:2px 0;line-height:1.45}
+.done-item svg{width:14px;height:14px;flex:none;color:var(--emerald);margin-top:1px}
+.card{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface);font-size:11.5px;line-height:1.45}
+.card + .card{margin-top:7px}
+.card .t{font-weight:500;color:var(--text);font-size:11.5px}
+.card.risk{background:var(--amber-bg);border-color:var(--amber-line)}
+.card.issue{background:var(--rose-bg);border-color:var(--rose-line)}
+.card-top{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:5px}
+.card .mit{font-size:10.5px;color:var(--muted);margin-top:3px}
+.card-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px}
+.promote{font-size:11px;font-weight:600;color:var(--amber)}
+.promote:hover{color:#92400e;text-decoration:underline}
+.commit .commit-row{display:flex;align-items:flex-start;gap:7px}
+.commit .check{width:15px;height:15px;border:1.5px solid #cbd5e1;border-radius:5px;flex:none;margin-top:1px;display:grid;place-items:center;color:transparent;background:#fff;transition:background .15s,border-color .15s}
+.commit .check:hover{border-color:var(--indigo)}
+.commit .check svg{width:10px;height:10px}
+.commit.is-done .check{background:var(--indigo);border-color:var(--indigo);color:#fff}
+.commit.is-done .t{color:var(--muted);text-decoration:line-through}
+.commit .meta{display:flex;gap:6px;align-items:center;margin:5px 0 0 22px;flex-wrap:wrap}
+.empty{color:#cbd5e1;font-size:12px;padding:1px 0}
+.auto-input{margin-top:6px;display:flex;align-items:center;gap:6px}
+.auto-input input{height:27px;border:1px solid var(--rose-line);background:#fff;border-radius:7px;padding:0 8px;font-size:11px;width:100%;min-width:0}
+.auto-input input::placeholder{color:#fb7185}
+.auto-hint{font-size:10px;color:var(--rose);margin-top:4px}
+.is-new{animation:pulse .35s ease-out}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(190,18,60,.28)}100%{box-shadow:0 0 0 6px rgba(190,18,60,0)}}
+.parking{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.parking-label{font-size:11px;font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.p-chip{font-size:11px;padding:4px 9px;border:1px solid var(--line);background:var(--surface);border-radius:999px;color:var(--text-2);display:inline-flex;gap:6px;align-items:center}
+.p-chip:hover{border-color:#cbd5e1}
+.parking .add-inline{height:26px;padding:0 9px;border:1px dashed #cbd5e1;border-radius:999px;color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:4px}
+.parking .add-inline:hover{color:var(--indigo);border-color:var(--indigo);background:var(--indigo-soft)}
+
+/* ---------- Board ---------- */
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.col-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 3px}
+.col-title{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--text-2)}
+.col-title .dot{width:7px;height:7px;border-radius:50%}
+.count{font-size:10.5px;font-weight:600;color:var(--muted);background:#e2e8f0;border-radius:999px;padding:2px 7px;line-height:1;font-variant-numeric:tabular-nums}
+.bcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 12px;box-shadow:var(--shadow)}
+.bcard-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.bcard h3{font-size:12px;font-weight:600;line-height:1.45;margin:5px 0 8px}
+.ac{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted)}
+.ac .bar{flex:1;height:4px;background:#f1f5f9;border-radius:999px;overflow:hidden}
+.ac .bar i{display:block;height:100%;background:var(--indigo);border-radius:999px}
+.ac.done .bar i{background:var(--emerald)}
+.bcard-foot{display:flex;align-items:center;gap:5px;margin-top:9px;flex-wrap:wrap}
+.who{font-size:11px;color:var(--muted);margin-right:auto}
+.add-inline{height:30px;border:1px dashed #cbd5e1;border-radius:9px;color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;gap:5px;background:transparent;transition:border-color .15s,color .15s,background .15s}
+.add-inline:hover{color:var(--indigo);border-color:var(--indigo);background:var(--indigo-soft)}
+.add-inline svg{width:12px;height:12px}
+
+/* ---------- Tables ---------- */
+.table-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);overflow:hidden}
+.table-scroll{overflow-x:auto}
+.table{width:100%;border-collapse:collapse;min-width:820px}
+.table th{text-align:left;font-size:10.5px;font-weight:600;color:var(--muted);background:#f8fafc;padding:9px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:11px 14px;border-bottom:1px solid var(--line-soft);font-size:11.5px;vertical-align:middle}
+.table tr:last-child td{border-bottom:0}
+.table .title{font-weight:600;color:var(--text);font-size:12px;line-height:1.45}
+.table .desc{color:var(--muted);font-size:11px;margin-top:2px}
+.table tr.row-risk td:first-child{box-shadow:inset 3px 0 0 #f59e0b}
+.table tr.row-issue td:first-child{box-shadow:inset 3px 0 0 #fb7185}
+.table .person{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.table .actions{white-space:nowrap}
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:14px;align-items:start}
+.rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:22px}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11.5px;color:var(--muted);padding:6px 0;border-bottom:1px solid var(--line-soft)}
+.kv:last-of-type{border-bottom:0}
+.kv b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.progress{height:6px;background:#eef2f7;border-radius:999px;overflow:hidden;margin:6px 0 4px}
+.progress i{display:block;height:100%;background:var(--indigo);border-radius:999px}
+.note{background:var(--indigo-soft);color:#3730a3;border-radius:9px;padding:8px 10px;font-size:11px;line-height:1.55;margin-top:10px}
+.goal-text{font-size:11.5px;color:var(--text-2);line-height:1.5;margin-bottom:10px}
+
+/* ---------- Retro ---------- */
+.action-banner{display:flex;align-items:center;gap:12px;background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:12px;padding:10px 14px;margin-bottom:14px}
+.action-banner .icon{width:30px;height:30px;border-radius:9px;background:#fff;border:1px solid var(--amber-line);color:var(--amber);display:grid;place-items:center;flex:none}
+.action-banner .icon svg{width:15px;height:15px}
+.ab-body{flex:1;min-width:0}
+.ab-label{font-size:10.5px;color:var(--amber);font-weight:600}
+.ab-title{font-size:12px;font-weight:600;color:var(--text);margin-top:1px}
+.ab-result{display:flex;align-items:center;gap:8px;flex:none}
+.ab-metric{font-size:18px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.retro-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.rcol{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px;box-shadow:var(--shadow)}
+.rcol-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+.rcol-head h2{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.rcol-head .dot{width:7px;height:7px;border-radius:50%}
+.rcard{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:11.5px;line-height:1.5;color:var(--text-2)}
+.rcard + .rcard{margin-top:7px}
+.rcard-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px}
+.rcard .who{margin-right:0;display:inline-flex;align-items:center;gap:5px;font-size:10.5px}
+.rcard .who .avatar{width:17px;height:17px;font-size:8px}
+.form-grid{display:grid;grid-template-columns:minmax(0,1.4fr) 210px minmax(0,1.2fr);gap:10px}
+.field span{display:block;font-size:10.5px;font-weight:600;color:var(--muted);margin-bottom:4px}
+.field input,.field select{height:34px;width:100%;border:1px solid var(--line);border-radius:8px;padding:0 9px;background:#fff;font-size:12px}
+.field input:focus,.field select:focus{outline:2px solid var(--indigo-soft);border-color:var(--indigo)}
+.form-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
+.form-foot .hint{font-size:11px;color:var(--faint)}
+.demo-note{display:flex;align-items:center;gap:10px;background:var(--indigo-soft);border:1px solid #c7d2fe;color:#3730a3;border-radius:10px;padding:9px 12px;font-size:11.5px;margin-bottom:12px}
+
+/* ---------- Reports ---------- */
+.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.stat-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:13px 14px;box-shadow:var(--shadow)}
+.stat-label{font-size:11px;color:var(--muted);font-weight:500}
+.stat-value{font-size:25px;font-weight:600;letter-spacing:-.02em;margin-top:3px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat-delta{font-size:10.5px;color:var(--emerald);margin-top:3px;font-weight:500}
+.stat-delta.warn{color:var(--amber)}
+.stat-delta.bad{color:var(--rose)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.chart-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px;box-shadow:var(--shadow)}
+.chart-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px}
+.chart-head h2{font-size:12.5px;font-weight:600}
+.chart-head span{font-size:10.5px;color:var(--faint)}
+.hbar{display:grid;grid-template-columns:118px 1fr 34px;align-items:center;gap:8px;font-size:11px;margin-top:9px}
+.hbar .track{height:8px;border-radius:999px;background:#f1f5f9;overflow:hidden}
+.hbar .track i{display:block;height:100%;border-radius:999px;background:var(--indigo)}
+.hbar .track i.amber{background:#f59e0b}
+.hbar .track i.rose{background:#fb7185}
+.hbar .track i.emerald{background:#10b981}
+.hbar b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-2)}
+.hbar .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2)}
+
+/* ---------- Toast ---------- */
+.toast{position:fixed;right:24px;bottom:20px;z-index:50;background:var(--text);color:#f8fafc;font-size:11.5px;padding:9px 13px;border-radius:9px;box-shadow:0 8px 24px rgba(15,23,42,.22);opacity:0;transform:translateY(6px);pointer-events:none;transition:opacity .2s,transform .2s;max-width:min(460px,calc(100vw - 32px))}
+.toast.show{opacity:1;transform:none}
+
+/* ---------- Responsive ---------- */
+@media (max-width:1120px){
+  .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .charts{grid-template-columns:1fr}
+  .two-col{grid-template-columns:1fr}
+  .rail{position:static}
+  .retro-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  body{flex-direction:column;height:auto}
+  .sidebar{width:100%;height:auto;position:static;flex-direction:row;align-items:center;gap:10px;padding:10px 12px;overflow-x:auto}
+  .brand{padding:0;flex:none}
+  .project,.side-spacer,.legend,.user{display:none}
+  .nav{flex-direction:row;gap:2px}
+  .nav a{white-space:nowrap;padding:7px 9px}
+  .main{height:auto;overflow:visible}
+  .screen{padding:16px}
+  .toast{left:16px;right:16px;bottom:16px}
+  .strip{flex-direction:column;align-items:flex-start;gap:8px}
+  .metrics{justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+    </span>
+    Scrum Hub
+  </div>
+
+  <div class="project">
+    <div class="project-top">
+      <span>Scrum Daily Hub</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </div>
+    <div class="project-sub"><span class="dot"></span>Sprint 1 · Ngày 5/7</div>
+  </div>
+
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a href="#daily" data-screen="daily" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+      Daily
+    </a>
+    <a href="#board" data-screen="board">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="10" rx="2"/></svg>
+      Sprint Board
+    </a>
+    <a href="#risks" data-screen="risks">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.4h.01"/></svg>
+      Rủi ro &amp; Vấn đề
+    </a>
+    <a href="#backlog" data-screen="backlog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+      Backlog
+    </a>
+    <a href="#retro" data-screen="retro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-3.6L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 3.6L20 15"/><path d="M20 20v-5h-5"/></svg>
+      Demo &amp; Retro
+    </a>
+    <a href="#reports" data-screen="reports">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-8M11 20V5M17 20v-5"/></svg>
+      Báo cáo
+    </a>
+  </nav>
+
+  <div class="side-spacer"></div>
+
+  <div class="legend" aria-label="Chú giải màu">
+    <div class="legend-row"><span class="legend-dot amber"></span>Rủi ro — chưa xảy ra</div>
+    <div class="legend-row"><span class="legend-dot rose"></span>Vấn đề — đã xảy ra</div>
+  </div>
+
+  <button class="user" type="button" data-toast="Bản xem thử: menu tài khoản và cài đặt chưa nối.">
+    <span class="avatar">PB</span>
+    <span>
+      <span class="user-name">Phan Gia Bảo</span><br>
+      <span class="user-role">Leader</span>
+    </span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+</aside>
+
+<main class="main" id="main">
+
+  <!-- ================= DAILY ================= -->
+  <section class="screen is-active" data-screen="daily" aria-label="Daily hôm nay">
+    <header class="page-head">
+      <div>
+        <h1>Daily hôm nay</h1>
+        <p class="sub">Sprint 1 · Thứ Hai, 28/12/2026</p>
+      </div>
+      <div class="head-actions">
+        <div class="timer">
+          <span class="timer-clock" id="timer-clock">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span id="timer-text">15:00</span>
+          </span>
+          <button class="btn primary" type="button" id="timer-toggle">Bắt đầu</button>
+        </div>
+        <button class="btn ghost" type="button" data-action="rollover">Chốt ngày</button>
+      </div>
+    </header>
+
+    <div class="strip">
+      <div class="goal">
+        <span class="goal-dot"></span>
+        <span>Mục tiêu Sprint 1: <strong>Hoàn thành luồng Daily 5 cột và tự động chuyển Risk → Issue</strong></span>
+      </div>
+      <div class="metrics">
+        <span><b>5/5</b> tham dự</span>
+        <span><b>6</b> cam kết</span>
+        <span><b data-stat="risks">2</b> rủi ro</span>
+        <span><b data-stat="issues">2</b> vấn đề</span>
+      </div>
+    </div>
+
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Lọc thành viên">
+        <button type="button" data-filter="all" aria-pressed="true">Tất cả</button>
+        <button type="button" data-filter="issue" aria-pressed="false">Có vấn đề</button>
+        <button type="button" data-filter="risk" aria-pressed="false">Có rủi ro</button>
+      </div>
+      <span class="hint">Bấm “Đã xảy ra →” khi rủi ro thành sự thật</span>
+    </div>
+
+    <div class="matrix-wrap">
+      <div class="matrix">
+        <div class="m-head">
+          <div>Thành viên</div>
+          <div>Đã xong</div>
+          <div>Cam kết hôm nay</div>
+          <div><span class="hd-dot" style="background:#f59e0b"></span>Rủi ro (chưa xảy ra)</div>
+          <div><span class="hd-dot" style="background:#fb7185"></span>Vấn đề (đã xảy ra)</div>
+        </div>
+
+        <!-- Bảo -->
+        <div class="m-row">
+          <div>
+            <div class="member">
+              <span class="avatar">PB</span>
+              <div>
+                <div class="member-name">Phan Gia Bảo</div>
+                <div class="member-meta"><span class="role leader">Leader</span></div>
+                <div class="checkin"><span class="dot"></span>Đã check-in 08:52</div>
+              </div>
+            </div>
+          </div>
+          <div class="done">
+            <div class="done-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
+              <span>Chốt schema Risk/Issue <span class="code">SDH-09</span></span>
+            </div>
+          </div>
+          <div class="commits">
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Hoàn thành API chuyển Risk thành Issue">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Hoàn thành API chuyển Risk → Issue</span>
+              </div>
+              <div class="meta"><span class="code">SDH-12</span><span class="chip">16:00</span></div>
+            </div>
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Review PR 21">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Review PR #21</span>
+              </div>
+              <div class="meta"><span class="code">SDH-13</span><span class="chip">14:00</span></div>
+            </div>
+          </div>
+          <div class="risks">
+            <div class="card risk" data-title="Thư viện OAuth chưa quen, có thể chậm 2 giờ">
+              <div class="card-top"><span class="chip amber">Cao</span></div>
+              <p class="t">Thư viện OAuth chưa quen, có thể chậm 2 giờ</p>
+              <p class="mit">Phòng ngừa: tài liệu mẫu + pair với Minh</p>
+              <div class="card-foot"><button class="promote" type="button">Đã xảy ra →</button></div>
+            </div>
+          </div>
+          <div class="issues"><p class="empty">—</p></div>
+        </div>
+
+        <!-- Chương -->
+        <div class="m-row">
+          <div>
+            <div class="member">
+              <span class="avatar">NC</span>
+              <div>
+                <div class="member-name">Nguyễn Văn Chương</div>
+                <div class="member-meta"><span class="role sm">Scrum Master</span></div>
+                <div class="checkin"><span class="dot"></span>Đã check-in 08:55</div>
+              </div>
+            </div>
+          </div>
+          <div class="done">
+            <div class="done-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
+              <span>Dựng layout bảng Daily <span class="code">SDH-08</span></span>
+            </div>
+          </div>
+          <div class="commits">
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Bảng Daily 5 cột responsive">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Bảng Daily 5 cột responsive</span>
+              </div>
+              <div class="meta"><span class="code">SDH-13</span><span class="chip">17:00</span></div>
+            </div>
+          </div>
+          <div class="risks"><p class="empty">—</p></div>
+          <div class="issues">
+            <div class="card issue">
+              <div class="card-top">
+                <span class="chip rose">Tự động</span>
+                <span class="chip">Quá hạn 27/12</span>
+              </div>
+              <p class="t">Gắn cờ PR quá 4 giờ</p>
+              <div class="auto-input">
+                <input type="text" placeholder="Bổ sung nguyên nhân gốc…" aria-label="Nguyên nhân gốc cho vấn đề quá hạn">
+              </div>
+              <p class="auto-hint">Bắt buộc trước khi chốt check-in</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Huy -->
+        <div class="m-row">
+          <div>
+            <div class="member">
+              <span class="avatar">NH</span>
+              <div>
+                <div class="member-name">Nguyễn Đình Huy</div>
+                <div class="member-meta"><span class="role qa">Quality Owner</span></div>
+                <div class="checkin"><span class="dot"></span>Đã check-in 08:58</div>
+              </div>
+            </div>
+          </div>
+          <div class="done"><p class="empty">—</p></div>
+          <div class="commits">
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Viết AC cho 3 story Backlog">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Viết AC cho 3 story Backlog</span>
+              </div>
+              <div class="meta"><span class="chip">16:30</span></div>
+            </div>
+          </div>
+          <div class="risks">
+            <div class="card risk" data-title="Chưa có môi trường staging để test PR">
+              <div class="card-top"><span class="chip amber">Trung bình</span></div>
+              <p class="t">Chưa có môi trường staging để test PR</p>
+              <p class="mit">Phòng ngừa: dùng bản dev tạm</p>
+              <div class="card-foot"><button class="promote" type="button">Đã xảy ra →</button></div>
+            </div>
+          </div>
+          <div class="issues">
+            <div class="card issue">
+              <div class="card-top">
+                <span class="chip rose">BLOCKER</span>
+                <span class="chip">Ngoài dự kiến</span>
+                <span class="chip rose">Vướng 1h05</span>
+              </div>
+              <p class="t">API dev trả 500 khi tạo Issue</p>
+              <p class="mit">Hỗ trợ: Lê Minh</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Minh -->
+        <div class="m-row">
+          <div>
+            <div class="member">
+              <span class="avatar">LM</span>
+              <div>
+                <div class="member-name">Lê Minh</div>
+                <div class="member-meta"><span class="role">Developer</span></div>
+                <div class="checkin"><span class="dot"></span>Đã check-in 08:50</div>
+              </div>
+            </div>
+          </div>
+          <div class="done">
+            <div class="done-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
+              <span>Thiết kế sidebar &amp; điều hướng <span class="code">SDH-10</span></span>
+            </div>
+          </div>
+          <div class="commits">
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Tạo User Story kèm AC">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Tạo User Story kèm AC</span>
+              </div>
+              <div class="meta"><span class="code">SDH-14</span><span class="chip">16:00</span></div>
+            </div>
+          </div>
+          <div class="risks"><p class="empty">—</p></div>
+          <div class="issues"><p class="empty">—</p></div>
+        </div>
+
+        <!-- Nam -->
+        <div class="m-row">
+          <div>
+            <div class="member">
+              <span class="avatar">NM</span>
+              <div>
+                <div class="member-name">Nguyễn Bá Nam</div>
+                <div class="member-meta"><span class="role">Developer</span></div>
+                <div class="checkin"><span class="dot"></span>Đã check-in 08:57</div>
+              </div>
+            </div>
+          </div>
+          <div class="done">
+            <div class="done-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
+              <span>Kết nối SQLite + Prisma <span class="code">SDH-07</span></span>
+            </div>
+          </div>
+          <div class="commits">
+            <div class="card commit">
+              <div class="commit-row">
+                <button class="check" type="button" aria-pressed="false" aria-label="Đánh dấu hoàn thành: Seed dữ liệu 6 tuần">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+                </button>
+                <span class="t">Seed dữ liệu 6 tuần</span>
+              </div>
+              <div class="meta"><span class="code">SDH-16</span><span class="chip">17:00</span></div>
+            </div>
+          </div>
+          <div class="risks"><p class="empty">—</p></div>
+          <div class="issues"><p class="empty">—</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="parking">
+      <span class="parking-label">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg>
+        Bàn sau (Parking Lot)
+      </span>
+      <span class="p-chip">OAuth flow <span class="muted">· Bảo, Minh</span></span>
+      <span class="p-chip">Migration Postgres <span class="muted">· Chương</span></span>
+      <button class="add-inline" type="button" data-toast="Bản xem thử: chưa nối chức năng thêm chủ đề.">+ Thêm chủ đề</button>
+    </div>
+  </section>
+
+  <!-- ================= BOARD ================= -->
+  <section class="screen" data-screen="board" aria-label="Sprint Board">
+    <header class="page-head">
+      <div>
+        <h1>Sprint Board</h1>
+        <p class="sub">Sprint 1 · 24/12 – 30/12</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn primary" type="button" data-toast="Bản xem thử: biểu mẫu thêm ticket chưa nối.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Thêm ticket
+        </button>
+      </div>
+    </header>
+
+    <div class="strip compact">
+      <div class="goal"><span class="goal-dot"></span><span>Cam kết <strong>20 điểm</strong> · Đã xong <strong>3 điểm</strong></span></div>
+      <div class="metrics">
+        <span><b>7/9</b> ticket còn mở</span>
+        <span><b>1</b> PR quá 4h</span>
+      </div>
+    </div>
+
+    <div class="board">
+      <div class="col">
+        <div class="col-head">
+          <span class="col-title"><span class="dot" style="background:#94a3b8"></span>Cần làm</span>
+          <span class="count">3</span>
+        </div>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-14</span><span class="chip">2 điểm</span></div>
+          <h3>Tạo User Story kèm tiêu chí AC</h3>
+          <div class="ac"><span class="bar"><i style="width:0%"></i></span><span>AC 0/3</span></div>
+          <div class="bcard-foot"><span class="avatar sm">NH</span><span class="who">Huy</span></div>
+        </article>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-17</span><span class="chip">3 điểm</span></div>
+          <h3>Retro 3 cột + bỏ phiếu</h3>
+          <div class="ac"><span class="bar"><i style="width:0%"></i></span><span>AC 0/4</span></div>
+          <div class="bcard-foot"><span class="avatar sm">NC</span><span class="who">Chương</span></div>
+        </article>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-18</span><span class="chip">2 điểm</span></div>
+          <h3>Xuất biên bản Markdown</h3>
+          <div class="ac"><span class="bar"><i style="width:0%"></i></span><span>AC 0/2</span></div>
+          <div class="bcard-foot"><span class="avatar sm">NM</span><span class="who">Nam</span></div>
+        </article>
+        <button class="add-inline" type="button" data-toast="Bản xem thử: chưa nối chức năng thêm ticket.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Thêm ticket
+        </button>
+      </div>
+
+      <div class="col">
+        <div class="col-head">
+          <span class="col-title"><span class="dot" style="background:#6366f1"></span>Đang làm</span>
+          <span class="count">2</span>
+        </div>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-12</span><span class="chip">3 điểm</span></div>
+          <h3>API chuyển Risk → Issue</h3>
+          <div class="ac"><span class="bar"><i style="width:67%"></i></span><span>AC 2/3</span></div>
+          <div class="bcard-foot">
+            <span class="avatar sm">PB</span><span class="who">Bảo</span>
+            <span class="chip indigo">PR #18</span>
+          </div>
+        </article>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-16</span><span class="chip">2 điểm</span></div>
+          <h3>Seed dữ liệu 6 tuần</h3>
+          <div class="ac"><span class="bar"><i style="width:50%"></i></span><span>AC 1/2</span></div>
+          <div class="bcard-foot"><span class="avatar sm">NM</span><span class="who">Nam</span></div>
+        </article>
+        <button class="add-inline" type="button" data-toast="Bản xem thử: chưa nối chức năng thêm ticket.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Thêm ticket
+        </button>
+      </div>
+
+      <div class="col">
+        <div class="col-head">
+          <span class="col-title"><span class="dot" style="background:#f59e0b"></span>Chờ review</span>
+          <span class="count">1</span>
+        </div>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-13</span><span class="chip">5 điểm</span></div>
+          <h3>Bảng Daily 5 cột responsive</h3>
+          <div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 4/4</span></div>
+          <div class="bcard-foot">
+            <span class="avatar sm">NC</span><span class="who">Chương</span>
+            <span class="chip">PR #21</span>
+            <span class="chip rose">PR quá 4h</span>
+          </div>
+        </article>
+        <button class="add-inline" type="button" data-toast="Bản xem thử: chưa nối chức năng thêm ticket.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Thêm ticket
+        </button>
+      </div>
+
+      <div class="col">
+        <div class="col-head">
+          <span class="col-title"><span class="dot" style="background:#10b981"></span>Hoàn tất</span>
+          <span class="count">2</span>
+        </div>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-09</span><span class="chip">2 điểm</span></div>
+          <h3>Chốt schema Risk/Issue</h3>
+          <div class="ac done"><span class="bar"><i style="width:100%"></i></span><span>AC 3/3</span></div>
+          <div class="bcard-foot">
+            <span class="avatar sm">PB</span><span class="who">Bảo</span>
+            <span class="chip emerald">Đã merge</span>
+          </div>
+        </article>
+        <article class="bcard">
+          <div class="bcard-top"><span class="code">SDH-10</span><span class="chip">1 điểm</span></div>
+          <h3>Thiết kế sidebar &amp; điều hướng</h3>
+          <div class="ac done"><span class="bar"><i style="width:100%"></i></span><span>AC 2/2</span></div>
+          <div class="bcard-foot">
+            <span class="avatar sm">LM</span><span class="who">Minh</span>
+            <span class="chip emerald">Đã merge</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RISKS & ISSUES ================= -->
+  <section class="screen" data-screen="risks" aria-label="Rủi ro và Vấn đề">
+    <header class="page-head">
+      <div>
+        <h1>Rủi ro &amp; Vấn đề</h1>
+        <p class="sub">Sổ theo dõi Sprint 1 · cập nhật 28/12</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn primary" type="button" data-toast="Bản xem thử: biểu mẫu khai báo Rủi ro/Vấn đề chưa nối.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Khai báo
+        </button>
+      </div>
+    </header>
+
+    <div class="strip compact">
+      <div class="goal"><span class="goal-dot"></span><span>Rủi ro là việc <strong>chưa xảy ra</strong>. Vấn đề là việc <strong>đã xảy ra</strong> — không hạ cấp ngược lại.</span></div>
+      <div class="metrics">
+        <span><b>2</b> rủi ro mở</span>
+        <span><b>3</b> vấn đề</span>
+      </div>
+    </div>
+
+    <div data-tabs>
+      <div class="tabs" role="tablist" aria-label="Sổ rủi ro và vấn đề">
+        <button class="tab" type="button" role="tab" id="tab-risk" aria-controls="panel-risk" aria-selected="true">Rủi ro <span class="count">2</span></button>
+        <button class="tab" type="button" role="tab" id="tab-issue" aria-controls="panel-issue" aria-selected="false">Vấn đề <span class="count">3</span></button>
+      </div>
+
+      <div role="tabpanel" id="panel-risk" aria-labelledby="tab-risk">
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Rủi ro</th>
+                  <th scope="col">Phụ trách</th>
+                  <th scope="col">Mức</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Mở lúc</th>
+                  <th scope="col">Hành động</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-risk">
+                  <td>
+                    <div class="title">Thư viện OAuth chưa quen, có thể chậm 2 giờ</div>
+                    <div class="desc">Phòng ngừa: tài liệu mẫu + pair với Minh</div>
+                  </td>
+                  <td><span class="person"><span class="avatar sm">PB</span>Bảo</span></td>
+                  <td><span class="chip amber">Cao</span></td>
+                  <td><span class="chip amber">Đang theo dõi</span></td>
+                  <td class="muted">08:40</td>
+                  <td class="actions"><button class="promote" type="button" data-toast="Bản xem thử: luồng chuyển Risk → Issue được demo ở màn Daily.">Đã xảy ra →</button></td>
+                </tr>
+                <tr class="row-risk">
+                  <td>
+                    <div class="title">Chưa có môi trường staging để test PR</div>
+                    <div class="desc">Phòng ngừa: dùng bản dev tạm</div>
+                  </td>
+                  <td><span class="person"><span class="avatar sm">NH</span>Huy</span></td>
+                  <td><span class="chip amber">Trung bình</span></td>
+                  <td><span class="chip amber">Đang theo dõi</span></td>
+                  <td class="muted">09:05</td>
+                  <td class="actions"><button class="promote" type="button" data-toast="Bản xem thử: luồng chuyển Risk → Issue được demo ở màn Daily.">Đã xảy ra →</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="panel-issue" aria-labelledby="tab-issue" hidden>
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Vấn đề</th>
+                  <th scope="col">Phụ trách</th>
+                  <th scope="col">Mức</th>
+                  <th scope="col">Nguồn &amp; SLA</th>
+                  <th scope="col">Mở lúc</th>
+                  <th scope="col">Hành động</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-issue">
+                  <td>
+                    <div class="title">Gắn cờ PR quá 4 giờ</div>
+                    <div class="desc">Cần bổ sung nguyên nhân gốc trước khi chốt check-in</div>
+                  </td>
+                  <td><span class="person"><span class="avatar sm">NC</span>Chương</span></td>
+                  <td><span class="chip">MAJOR</span></td>
+                  <td><span class="chip rose">Tự động</span> <span class="chip rose">Đã báo Mentor</span></td>
+                  <td class="muted">08:00</td>
+                  <td class="actions"><button class="btn ghost sm" type="button" data-toast="Bản xem thử: chi tiết vấn đề chưa nối.">Xem</button></td>
+                </tr>
+                <tr class="row-issue">
+                  <td>
+                    <div class="title">API dev trả 500 khi tạo Issue</div>
+                    <div class="desc">Đang xử lý · Hỗ trợ: Lê Minh</div>
+                  </td>
+                  <td><span class="person"><span class="avatar sm">NH</span>Huy</span></td>
+                  <td><span class="chip rose">BLOCKER</span></td>
+                  <td><span class="chip">Ngoài dự kiến</span> <span class="chip rose">Vướng 1h05</span></td>
+                  <td class="muted">10:20</td>
+                  <td class="actions"><button class="btn ghost sm" type="button" data-toast="Bản xem thử: chi tiết vấn đề chưa nối.">Xem</button></td>
+                </tr>
+                <tr class="row-issue">
+                  <td>
+                    <div class="title">Thiếu đặc tả màn Retro</div>
+                    <div class="desc">Đang xử lý · Hỗ trợ: Chương</div>
+                  </td>
+                  <td><span class="person"><span class="avatar sm">NM</span>Nam</span></td>
+                  <td><span class="chip">MAJOR</span></td>
+                  <td><span class="chip">Ngoài dự kiến</span> <span class="chip">Vướng 0h40</span></td>
+                  <td class="muted">11:05</td>
+                  <td class="actions"><button class="btn ghost sm" type="button" data-toast="Bản xem thử: chi tiết vấn đề chưa nối.">Xem</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BACKLOG ================= -->
+  <section class="screen" data-screen="backlog" aria-label="Backlog và Planning">
+    <header class="page-head">
+      <div>
+        <h1>Backlog &amp; Planning</h1>
+        <p class="sub">Dự án Scrum Daily Hub</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn primary" type="button" data-toast="Bản xem thử: biểu mẫu tạo User Story chưa nối.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          User Story
+        </button>
+      </div>
+    </header>
+
+    <div class="two-col">
+      <div class="table-card">
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Mã</th>
+                <th scope="col">User Story</th>
+                <th scope="col">Tiến độ AC</th>
+                <th scope="col">Điểm</th>
+                <th scope="col">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="code">SDH-19</span></td>
+                <td><div class="title">Đăng nhập + phân quyền theo vai trò</div></td>
+                <td><div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 3/3</span></div></td>
+                <td><span class="chip">3</span></td>
+                <td><span class="chip emerald">Sẵn sàng</span></td>
+              </tr>
+              <tr>
+                <td><span class="code">SDH-20</span></td>
+                <td><div class="title">Thông báo SLA trong ứng dụng</div></td>
+                <td><div class="ac"><span class="bar"><i style="width:0%"></i></span><span>AC 0/2</span></div></td>
+                <td><span class="chip">2</span></td>
+                <td><span class="chip amber">Thiếu AC</span></td>
+              </tr>
+              <tr>
+                <td><span class="code">SDH-21</span></td>
+                <td><div class="title">Xuất báo cáo Retro</div></td>
+                <td><div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 2/2</span></div></td>
+                <td><span class="chip">2</span></td>
+                <td><span class="chip emerald">Sẵn sàng</span></td>
+              </tr>
+              <tr>
+                <td><span class="code">SDH-22</span></td>
+                <td><div class="title">Lịch nghỉ lễ &amp; rollover qua ngày</div></td>
+                <td><div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 4/4</span></div></td>
+                <td><span class="chip">5</span></td>
+                <td><span class="chip amber">Nên tách nhỏ</span></td>
+              </tr>
+              <tr>
+                <td><span class="code">SDH-23</span></td>
+                <td><div class="title">Đồng hồ Daily 15 phút</div></td>
+                <td><div class="ac"><span class="bar"><i style="width:50%"></i></span><span>AC 1/2</span></div></td>
+                <td><span class="chip">2</span></td>
+                <td><span class="chip">Đang viết</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside class="rail">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Sprint 1</h2>
+            <span class="chip indigo">Đang chạy</span>
+          </div>
+          <p class="goal-text">Mục tiêu: hoàn thành luồng Daily 5 cột và tự động chuyển Risk → Issue.</p>
+          <div class="kv"><span>Đã cam kết</span><b>20 điểm</b></div>
+          <div class="kv"><span>Thời gian</span><b>24/12 – 30/12</b></div>
+          <div class="kv"><span>Còn lại</span><b>2 ngày</b></div>
+          <div class="progress" aria-label="Tiến độ sprint 15%"><i style="width:15%"></i></div>
+          <div class="metrics" style="justify-content:flex-start"><span>Đã xong <b>3/20</b> điểm</span></div>
+          <div class="note">Gợi ý từ velocity sprint trước: <b>15 – 20 điểm</b>. Giữ sprint vừa sức, ưu tiên luồng Daily trước.</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= RETRO ================= -->
+  <section class="screen" data-screen="retro" aria-label="Demo và Retro">
+    <header class="page-head">
+      <div>
+        <h1>Demo &amp; Retro</h1>
+        <p class="sub">Sprint 1 · Demo 15 phút, Retro 15 phút</p>
+      </div>
+      <div class="head-actions">
+        <span class="chip">Sprint 1</span>
+      </div>
+    </header>
+
+    <div data-tabs>
+      <div class="tabs" role="tablist" aria-label="Demo và Retro">
+        <button class="tab" type="button" role="tab" id="tab-demo" aria-controls="panel-demo" aria-selected="false">Demo</button>
+        <button class="tab" type="button" role="tab" id="tab-retro" aria-controls="panel-retro" aria-selected="true">Retro</button>
+      </div>
+
+      <div role="tabpanel" id="panel-demo" aria-labelledby="tab-demo" hidden>
+        <div class="demo-note">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>
+          Mentor: “Luồng Risk → Issue rõ ràng. Cần thêm trạng thái rỗng cho bảng Daily.”
+        </div>
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Ticket hoàn tất</th>
+                  <th scope="col">Tiêu chí AC</th>
+                  <th scope="col">Kết quả demo</th>
+                  <th scope="col">Ghi nhận</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><div class="title"><span class="code">SDH-09</span> · Chốt schema Risk/Issue</div></td>
+                  <td><div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 3/3</span></div></td>
+                  <td><span class="chip emerald">Đạt</span></td>
+                  <td class="muted">Luồng chuyển đổi đúng mô hình.</td>
+                </tr>
+                <tr>
+                  <td><div class="title"><span class="code">SDH-10</span> · Thiết kế sidebar &amp; điều hướng</div></td>
+                  <td><div class="ac"><span class="bar"><i style="width:100%"></i></span><span>AC 2/2</span></div></td>
+                  <td><span class="chip emerald">Đạt</span></td>
+                  <td class="muted">Thiếu trạng thái rỗng — tạo ticket mới.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <button class="btn ghost" type="button" data-toast="Bản xem thử: tạo ticket từ góp ý demo chưa nối.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Tạo ticket từ góp ý
+          </button>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="panel-retro" aria-labelledby="tab-retro">
+        <div class="action-banner">
+          <span class="icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.7-3.6L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 3.6L20 15"/><path d="M20 20v-5h-5"/></svg>
+          </span>
+          <div class="ab-body">
+            <div class="ab-label">Action Item sprint trước</div>
+            <div class="ab-title">PR được review trong 4 giờ · Phụ trách: Bảo</div>
+          </div>
+          <div class="ab-result">
+            <span class="chip amber">Chưa đạt</span>
+            <span class="ab-metric">72%</span>
+          </div>
+        </div>
+
+        <div class="retro-grid">
+          <div class="rcol">
+            <div class="rcol-head">
+              <h2><span class="dot" style="background:#10b981"></span>Giữ</h2>
+              <span class="count">2</span>
+            </div>
+            <article class="rcard">
+              Daily 15 phút có đồng hồ rõ ràng, vào việc ngay.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">NC</span>Chương</span>
+                <span class="chip">4 phiếu</span>
+              </div>
+            </article>
+            <article class="rcard">
+              Cột Rủi ro tách riêng khỏi Vấn đề.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">PB</span>Bảo</span>
+                <span class="chip">3 phiếu</span>
+              </div>
+            </article>
+          </div>
+          <div class="rcol">
+            <div class="rcol-head">
+              <h2><span class="dot" style="background:#fb7185"></span>Bỏ &amp; sửa</h2>
+              <span class="count">2</span>
+            </div>
+            <article class="rcard">
+              Báo cáo miệng dài, thiếu đầu ra cụ thể.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">LM</span>Minh</span>
+                <span class="chip">5 phiếu</span>
+              </div>
+            </article>
+            <article class="rcard">
+              PR mở muộn trong ngày nên không kịp review.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">NH</span>Huy</span>
+                <span class="chip">2 phiếu</span>
+              </div>
+            </article>
+          </div>
+          <div class="rcol">
+            <div class="rcol-head">
+              <h2><span class="dot" style="background:#6366f1"></span>Thử</h2>
+              <span class="count">2</span>
+            </div>
+            <article class="rcard">
+              Review PR trước 14:00 mỗi ngày.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">PB</span>Bảo</span>
+                <span class="chip">3 phiếu</span>
+              </div>
+            </article>
+            <article class="rcard">
+              Ghi nguyên nhân trễ ngay trên thẻ tự động.
+              <div class="rcard-foot">
+                <span class="who"><span class="avatar sm">NM</span>Nam</span>
+                <span class="chip">2 phiếu</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Chốt Action Item cho Sprint 2</h2>
+            <span class="chip amber">Bắt buộc đúng 1 mục</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Hành động</span>
+              <input type="text" value="Review PR trước 14:00 mỗi ngày">
+            </label>
+            <label class="field">
+              <span>Người phụ trách</span>
+              <select>
+                <option>Phan Gia Bảo</option>
+                <option>Nguyễn Văn Chương</option>
+                <option>Nguyễn Đình Huy</option>
+                <option>Lê Minh</option>
+                <option>Nguyễn Bá Nam</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Tiêu chí kiểm tra (Có/Không)</span>
+              <input type="text" value="100% PR được review trong 4 giờ">
+            </label>
+          </div>
+          <div class="form-foot">
+            <span class="hint">Sẽ tạo thẻ cải tiến ở đầu Sprint 2.</span>
+            <button class="btn primary" type="button" data-toast="Bản xem thử: đã chốt Action Item “Review PR trước 14:00 mỗi ngày”.">Chốt Action Item</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= REPORTS ================= -->
+  <section class="screen" data-screen="reports" aria-label="Báo cáo quy trình">
+    <header class="page-head">
+      <div>
+        <h1>Báo cáo quy trình</h1>
+        <p class="sub">Sprint 1 · cập nhật 28/12</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn ghost" type="button" data-toast="Bản xem thử: xuất Markdown chưa nối.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>
+          Xuất Markdown
+        </button>
+      </div>
+    </header>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">Giữ cam kết ngày</div>
+        <div class="stat-value">86%</div>
+        <div class="stat-delta">+8% so với sprint trước</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">PR review trong 4 giờ</div>
+        <div class="stat-value">72%</div>
+        <div class="stat-delta bad">-5% so với sprint trước</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Risk → Issue dự báo trước</div>
+        <div class="stat-value">3/4</div>
+        <div class="stat-delta">75% vấn đề được báo trước</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Action Item Retro</div>
+        <div class="stat-value">1/1</div>
+        <div class="stat-delta">Đã kiểm chứng</div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-head">
+          <h2>Cam kết đúng hạn theo thành viên</h2>
+          <span>Tỷ lệ %</span>
+        </div>
+        <div class="hbar"><span class="name">Phan Gia Bảo</span><div class="track"><i style="width:92%"></i></div><b>92%</b></div>
+        <div class="hbar"><span class="name">Nguyễn Văn Chương</span><div class="track"><i style="width:80%"></i></div><b>80%</b></div>
+        <div class="hbar"><span class="name">Nguyễn Đình Huy</span><div class="track"><i style="width:88%"></i></div><b>88%</b></div>
+        <div class="hbar"><span class="name">Lê Minh</span><div class="track"><i style="width:100%"></i></div><b>100%</b></div>
+        <div class="hbar"><span class="name">Nguyễn Bá Nam</span><div class="track"><i style="width:75%"></i></div><b>75%</b></div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-head">
+          <h2>Nguồn gốc Issue trong sprint</h2>
+          <span>Số lượng</span>
+        </div>
+        <div class="hbar"><span class="name">Từ rủi ro</span><div class="track"><i class="amber" style="width:25%"></i></div><b>1</b></div>
+        <div class="hbar"><span class="name">Ngoài dự kiến</span><div class="track"><i class="rose" style="width:25%"></i></div><b>1</b></div>
+        <div class="hbar"><span class="name">Tự động quá hạn</span><div class="track"><i style="width:50%"></i></div><b>2</b></div>
+        <div class="note" style="margin-top:14px">Bản gọn: chỉ các chỉ số chính. Burndown, velocity và so sánh nhiều sprint sẽ thêm ở giai đoạn sau.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+  var titles = { daily:'Daily hôm nay', board:'Sprint Board', risks:'Rủi ro & Vấn đề', backlog:'Backlog & Planning', retro:'Demo & Retro', reports:'Báo cáo quy trình' };
+  var screens = Array.prototype.slice.call(document.querySelectorAll('.screen'));
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('.nav a[data-screen]'));
+  var main = document.getElementById('main');
+
+  function show(name){
+    if(!titles[name]) name = 'daily';
+    screens.forEach(function(s){ s.classList.toggle('is-active', s.dataset.screen === name); });
+    navLinks.forEach(function(a){
+      if(a.dataset.screen === name) a.setAttribute('aria-current','page');
+      else a.removeAttribute('aria-current');
+    });
+    document.title = titles[name] + ' — Scrum Hub';
+    if(main) main.scrollTop = 0;
+  }
+  navLinks.forEach(function(a){
+    a.addEventListener('click', function(e){
+      e.preventDefault();
+      var name = a.dataset.screen;
+      if(history.replaceState) history.replaceState(null, '', '#' + name); else location.hash = name;
+      show(name);
+    });
+  });
+  window.addEventListener('hashchange', function(){ show(location.hash ? location.hash.slice(1) : 'daily'); });
+  show(location.hash ? location.hash.slice(1) : 'daily');
+
+  /* toast + placeholder buttons */
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2600);
+  }
+  document.querySelectorAll('[data-toast]').forEach(function(el){
+    el.addEventListener('click', function(){ toast(el.getAttribute('data-toast')); });
+  });
+
+  /* Day timer */
+  var remaining = 15 * 60;
+  var timerId = null;
+  var timerText = document.getElementById('timer-text');
+  var timerClock = document.getElementById('timer-clock');
+  var timerToggle = document.getElementById('timer-toggle');
+  function renderTimer(){
+    var m = Math.floor(remaining / 60), s = remaining % 60;
+    timerText.textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function tick(){
+    remaining = Math.max(0, remaining - 1);
+    renderTimer();
+    if(remaining === 0){
+      clearInterval(timerId); timerId = null;
+      timerToggle.textContent = 'Bắt đầu';
+      timerClock.classList.add('is-over');
+      toast('Hết 15 phút. Chốt lại phần còn lại và chuyển chủ đề sang Parking Lot.');
+    }
+  }
+  timerToggle.addEventListener('click', function(){
+    if(timerId){
+      clearInterval(timerId); timerId = null;
+      timerToggle.textContent = 'Tiếp tục';
+    } else {
+      if(remaining === 0){ remaining = 15 * 60; timerClock.classList.remove('is-over'); renderTimer(); }
+      timerId = setInterval(tick, 1000);
+      timerToggle.textContent = 'Tạm dừng';
+    }
+  });
+  renderTimer();
+
+  /* Rollover */
+  var rollover = document.querySelector('[data-action="rollover"]');
+  if(rollover) rollover.addEventListener('click', function(){
+    toast('Đã kiểm tra quá hạn cho hôm nay: 1 cam kết chưa hoàn thành đã được chuyển thành Vấn đề.');
+  });
+
+  /* Commitment toggles */
+  document.querySelectorAll('.commit .check').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.commit');
+      var done = card.classList.toggle('is-done');
+      btn.setAttribute('aria-pressed', done ? 'true' : 'false');
+    });
+  });
+
+  /* Risk -> Issue */
+  var activeFilter = 'all';
+  var filterButtons = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
+  function applyFilter(){
+    document.querySelectorAll('.m-row').forEach(function(row){
+      var hasIssue = row.querySelectorAll('.issues .card').length > 0;
+      var hasRisk = row.querySelectorAll('.risks .card').length > 0;
+      var visible = activeFilter === 'all'
+        || (activeFilter === 'issue' && hasIssue)
+        || (activeFilter === 'risk' && hasRisk);
+      row.style.display = visible ? '' : 'none';
+    });
+  }
+  filterButtons.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      activeFilter = btn.getAttribute('data-filter');
+      filterButtons.forEach(function(b){ b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+      applyFilter();
+    });
+  });
+  document.querySelectorAll('.risk .promote').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.card.risk');
+      var title = card.getAttribute('data-title') || '';
+      var row = card.closest('.m-row');
+      var risksCell = row.querySelector('.risks');
+      var issuesCell = row.querySelector('.issues');
+      card.remove();
+      if(!risksCell.querySelector('.card')) risksCell.innerHTML = '<p class="empty">—</p>';
+      var empty = issuesCell.querySelector('.empty');
+      if(empty) empty.remove();
+      var issue = document.createElement('div');
+      issue.className = 'card issue is-new';
+      var top = document.createElement('div');
+      top.className = 'card-top';
+      var chipA = document.createElement('span');
+      chipA.className = 'chip rose';
+      chipA.textContent = 'Từ rủi ro';
+      var chipB = document.createElement('span');
+      chipB.className = 'chip';
+      chipB.textContent = 'Cần xử lý';
+      top.appendChild(chipA); top.appendChild(chipB);
+      var p = document.createElement('p');
+      p.className = 't';
+      p.textContent = title;
+      var mit = document.createElement('p');
+      mit.className = 'mit';
+      mit.textContent = 'Rủi ro đã xảy ra · chưa có người hỗ trợ';
+      issue.appendChild(top); issue.appendChild(p); issue.appendChild(mit);
+      issuesCell.appendChild(issue);
+      var r = document.querySelector('[data-stat="risks"]');
+      var i = document.querySelector('[data-stat="issues"]');
+      if(r) r.textContent = Math.max(0, parseInt(r.textContent, 10) - 1);
+      if(i) i.textContent = parseInt(i.textContent, 10) + 1;
+      applyFilter();
+      toast('Đã chuyển rủi ro thành vấn đề. Rủi ro được đánh dấu “Đã xảy ra”.');
+    });
+  });
+
+  /* Tabs (risk/issue, demo/retro) */
+  document.querySelectorAll('[data-tabs]').forEach(function(group){
+    var tabs = Array.prototype.slice.call(group.querySelectorAll('[role="tab"]'));
+    tabs.forEach(function(tab){
+      tab.addEventListener('click', function(){
+        tabs.forEach(function(t){ t.setAttribute('aria-selected', t === tab ? 'true' : 'false'); });
+        group.querySelectorAll('[role="tabpanel"]').forEach(function(panel){
+          panel.hidden = panel.id !== tab.getAttribute('aria-controls');
+        });
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

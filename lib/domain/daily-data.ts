@@ -1,0 +1,330 @@
+import { prisma } from "@/lib/prisma";
+import { canManageDaily, SPRINT_ROLE_QA, SPRINT_ROLE_SM } from "@/lib/domain/rbac";
+import { runDayRollover } from "@/lib/domain/rollover";
+import { roleLabelFor, type WorkspaceContext } from "@/lib/domain/workspace";
+import {
+  dateLabelVi,
+  minutesToLabel,
+  previousWorkingDay,
+  scheduleOf,
+  workingMinutesBetween,
+  type WorkSchedule,
+} from "@/lib/working-time";
+
+export type ChipTone = "rose" | "amber" | "emerald" | "indigo" | "neutral";
+export type DailyChip = { label: string; tone: ChipTone };
+
+export type DailyRisk = {
+  id: string;
+  title: string;
+  mitigationPlan: string;
+  levelLabel: string;
+};
+
+export type DailyIssue = {
+  id: string;
+  title: string;
+  originType: string;
+  severity: string;
+  chips: DailyChip[];
+  helperName: string | null;
+  rootCause: string | null;
+  needsRootCause: boolean;
+  canEditRootCause: boolean;
+  actionPlan: string | null;
+};
+
+export type DailyCommitment = {
+  id: string;
+  title: string;
+  code: string | null;
+  targetTime: string | null;
+  status: string;
+  canToggle: boolean;
+};
+
+export type DailyDoneItem = {
+  key: string;
+  title: string;
+  code: string | null;
+};
+
+export type DailyMember = {
+  id: string;
+  name: string;
+  initials: string;
+  roleLabel: string;
+  roleTone: "leader" | "sm" | "qa" | "dev";
+  checkedInLabel: string | null;
+  done: DailyDoneItem[];
+  commitments: DailyCommitment[];
+  risks: DailyRisk[];
+  issues: DailyIssue[];
+};
+
+export type DailyBoardData = {
+  projectId: string;
+  sprintId: string;
+  sprintName: string;
+  sprintGoal: string;
+  dateLabel: string;
+  today: string;
+  currentUserId: string;
+  canManage: boolean;
+  stats: {
+    attendance: number;
+    memberCount: number;
+    commitments: number;
+    risks: number;
+    issues: number;
+  };
+  members: DailyMember[];
+  membersForSelect: { id: string; name: string }[];
+  parking: { id: string; title: string; participants: string | null }[];
+  rolloverCreated: number;
+};
+
+export const LEVEL_LABELS: Record<string, string> = { HIGH: "Cao", MEDIUM: "Trung bình", LOW: "Thấp" };
+
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+export function splitOverdueTitle(title: string): { displayTitle: string; overdueLabel: string | null } {
+  const match = /^\[Quá hạn từ (\d{4}-\d{2}-\d{2})\]\s*(.*)$/.exec(title);
+  if (!match) return { displayTitle: title, overdueLabel: null };
+  return {
+    displayTitle: match[2] || title,
+    overdueLabel: `${match[1].slice(8, 10)}/${match[1].slice(5, 7)}`,
+  };
+}
+
+export function issueChips(
+  issue: { originType: string; severity: string; title: string },
+  minutes: number,
+): DailyChip[] {
+  const chips: DailyChip[] = [];
+  if (issue.originType === "ESCALATED_FROM_RISK") chips.push({ label: "Từ rủi ro", tone: "rose" });
+  else if (issue.originType === "UNPLANNED_ISSUE") chips.push({ label: "Ngoài dự kiến", tone: "neutral" });
+  else chips.push({ label: "Tự động", tone: "rose" });
+
+  const overdue = splitOverdueTitle(issue.title).overdueLabel;
+  if (overdue) chips.push({ label: `Quá hạn ${overdue}`, tone: "neutral" });
+  if (issue.severity === "BLOCKER") chips.push({ label: "BLOCKER", tone: "rose" });
+
+  if (minutes >= 240) chips.push({ label: "Đã báo Mentor", tone: "rose" });
+  else if (minutes >= 60) chips.push({ label: `Vướng ${minutesToLabel(minutes)}`, tone: "rose" });
+  else if (minutes >= 1) chips.push({ label: `Vướng ${minutesToLabel(minutes)}`, tone: "neutral" });
+
+  return chips;
+}
+
+function formatTime(value: Date): string {
+  const h = value.getHours();
+  const m = value.getMinutes();
+  return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
+}
+
+export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBoardData> {
+  const { project, sprint, today } = user;
+  const holidays = new Set(user.holidays);
+  const schedule: WorkSchedule = scheduleOf(project);
+
+  const rollover = await runDayRollover(project.id, today);
+
+  let session = await prisma.dailySession.findUnique({
+    where: { sprintId_date: { sprintId: sprint.id, date: today } },
+  });
+  if (!session) {
+    session = await prisma.dailySession.create({ data: { sprintId: sprint.id, date: today } });
+  }
+
+  const memberRows = await prisma.projectMember.findMany({
+    where: { projectId: project.id, role: { in: ["LEADER", "DEVELOPER"] } },
+    include: { user: true },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  });
+  const memberIds = memberRows.map((m) => m.userId);
+
+  for (const member of memberRows) {
+    const existing = await prisma.dailyEntry.findUnique({
+      where: { sessionId_memberId: { sessionId: session.id, memberId: member.userId } },
+      select: { id: true },
+    });
+    if (!existing) {
+      await prisma.dailyEntry.create({
+        data: { sessionId: session.id, memberId: member.userId },
+      });
+    }
+  }
+
+  const previousDay = previousWorkingDay(today, holidays);
+  const [entries, roleRows, doneTickets, previousDoneCommitments, issues, parking, allMembers, membership] =
+    await Promise.all([
+      prisma.dailyEntry.findMany({
+        where: { sessionId: session.id },
+        include: {
+          commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
+          risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
+        },
+      }),
+      prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
+      prisma.ticket.findMany({
+        where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
+        select: { id: true, code: true, title: true, assigneeId: true },
+        orderBy: { code: "asc" },
+      }),
+      prisma.dailyCommitment.findMany({
+        where: {
+          workDate: previousDay,
+          status: "COMPLETED",
+          ownerId: { in: memberIds },
+          dailyEntry: { session: { sprint: { projectId: project.id } } },
+        },
+        include: { ticket: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.issue.findMany({
+        where: {
+          sprintId: sprint.id,
+          ownerId: { in: memberIds },
+          status: { in: ["OPEN", "IN_PROGRESS", "TEAM_ALERT", "ESCALATED_TO_MENTOR"] },
+        },
+        include: { helper: true },
+        orderBy: { occurredAt: "asc" },
+      }),
+      prisma.parkingLotItem.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } }),
+      prisma.projectMember.findMany({
+        where: { projectId: project.id },
+        include: { user: true },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      }),
+      prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId: project.id, userId: user.userId } },
+      }),
+    ]);
+
+  const canManage = membership
+    ? await canManageDaily(user.userId, project.id, sprint.id)
+    : false;
+
+  const rolesByMember = new Map<string, string[]>();
+  for (const row of roleRows) {
+    const list = rolesByMember.get(row.userId) ?? [];
+    list.push(row.role);
+    rolesByMember.set(row.userId, list);
+  }
+
+  const entryByMember = new Map(entries.map((entry) => [entry.memberId, entry]));
+  const now = new Date();
+
+  const members: DailyMember[] = memberRows.map((member) => {
+    const entry = entryByMember.get(member.userId);
+    const sprintRoles = rolesByMember.get(member.userId) ?? [];
+
+    const done: DailyDoneItem[] = [
+      ...doneTickets
+        .filter((ticket) => ticket.assigneeId === member.userId)
+        .map((ticket) => ({
+          key: `ticket-${ticket.id}`,
+          title: ticket.title,
+          code: ticket.code,
+        })),
+      ...previousDoneCommitments
+        .filter((commitment) => commitment.ownerId === member.userId)
+        .map((commitment) => ({
+          key: `commitment-${commitment.id}`,
+          title: commitment.title,
+          code: commitment.ticket?.code ?? null,
+        })),
+    ];
+
+    const commitments: DailyCommitment[] = (entry?.commitments ?? []).map((commitment) => ({
+      id: commitment.id,
+      title: commitment.title,
+      code: commitment.ticket?.code ?? null,
+      targetTime: commitment.targetTime,
+      status: commitment.status,
+      canToggle:
+        (member.userId === user.userId || canManage) &&
+        (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
+    }));
+
+    const risks: DailyRisk[] = (entry?.risks ?? []).map((risk) => ({
+      id: risk.id,
+      title: risk.title,
+      mitigationPlan: risk.mitigationPlan,
+      levelLabel: LEVEL_LABELS[risk.probability] ?? "Trung bình",
+    }));
+
+    const memberIssues: DailyIssue[] = issues
+      .filter((issue) => issue.ownerId === member.userId)
+      .map((issue) => {
+        const minutes = workingMinutesBetween(issue.occurredAt, now, holidays, schedule);
+        const { displayTitle } = splitOverdueTitle(issue.title);
+        const autoIssue =
+          issue.originType === "AUTO_OVERDUE_COMMITMENT" || issue.originType === "AUTO_OVERDUE_TICKET";
+        const needsRootCause = autoIssue && !issue.rootCause;
+        return {
+          id: issue.id,
+          title: displayTitle,
+          originType: issue.originType,
+          severity: issue.severity,
+          chips: issueChips(issue, minutes),
+          helperName: issue.helper?.name ?? null,
+          rootCause: issue.rootCause,
+          needsRootCause,
+          canEditRootCause: needsRootCause && (issue.ownerId === user.userId || canManage),
+          actionPlan: issue.actionPlan,
+        };
+      });
+
+    let roleTone: DailyMember["roleTone"] = "dev";
+    if (sprintRoles.includes(SPRINT_ROLE_SM)) roleTone = "sm";
+    else if (sprintRoles.includes(SPRINT_ROLE_QA)) roleTone = "qa";
+    else if (member.role === "LEADER") roleTone = "leader";
+
+    return {
+      id: member.userId,
+      name: member.user.name,
+      initials: initialsOf(member.user.name),
+      roleLabel: roleLabelFor(member.role, sprintRoles),
+      roleTone,
+      checkedInLabel: entry?.checkedInAt ? formatTime(entry.checkedInAt) : null,
+      done,
+      commitments,
+      risks,
+      issues: memberIssues,
+    };
+  });
+
+  const allIssues = issues;
+  return {
+    projectId: project.id,
+    sprintId: sprint.id,
+    sprintName: sprint.name,
+    sprintGoal: sprint.goal,
+    dateLabel: dateLabelVi(today),
+    today,
+    currentUserId: user.userId,
+    canManage,
+    stats: {
+      attendance: members.filter((m) => m.checkedInLabel !== null).length,
+      memberCount: members.length,
+      commitments: members.reduce((sum, m) => sum + m.commitments.length, 0),
+      risks: members.reduce((sum, m) => sum + m.risks.length, 0),
+      issues: allIssues.length,
+    },
+    members,
+    membersForSelect: allMembers.map((m) => ({ id: m.userId, name: m.user.name })),
+    parking: parking.map((item) => ({
+      id: item.id,
+      title: item.title,
+      participants: item.participants,
+    })),
+    rolloverCreated: rollover.createdIssues,
+  };
+}

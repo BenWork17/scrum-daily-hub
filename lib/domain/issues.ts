@@ -1,0 +1,249 @@
+import { prisma } from "@/lib/prisma";
+import { canManageDaily, getMembership } from "@/lib/domain/rbac";
+import { DomainError } from "@/lib/domain/errors";
+
+const SEVERITIES = ["MINOR", "MAJOR", "BLOCKER"] as const;
+const MANUAL_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
+
+function normalizeSeverity(value?: string | null): string {
+  return value && (SEVERITIES as readonly string[]).includes(value) ? value : "MAJOR";
+}
+
+async function assertProjectMember(userId: string, projectId: string) {
+  const membership = await getMembership(userId, projectId);
+  if (!membership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+  return membership;
+}
+
+async function assertProjectUser(projectId: string, userId: string, label: string) {
+  const row = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId } },
+  });
+  if (!row) throw new DomainError(`${label} không thuộc dự án`, 400);
+}
+
+/** FR-16: đánh dấu rủi ro đã xảy ra, sinh Issue kế thừa ngữ cảnh. Không có đường lùi Issue -> Risk. */
+export async function materializeRisk(input: {
+  riskId: string;
+  actorId: string;
+  severity?: string | null;
+  helperId?: string | null;
+  actionPlan?: string | null;
+}) {
+  const risk = await prisma.risk.findUnique({ where: { id: input.riskId } });
+  if (!risk) throw new DomainError("Không tìm thấy rủi ro", 404);
+  await assertProjectMember(input.actorId, risk.projectId);
+  if (risk.status !== "OPEN") throw new DomainError("Rủi ro này đã được chuyển thành vấn đề hoặc đã đóng", 409);
+
+  const actionPlan = (input.actionPlan ?? "").trim();
+  if (!actionPlan) throw new DomainError("Cần nhập hành động khắc phục", 400);
+  if (input.helperId) await assertProjectUser(risk.projectId, input.helperId, "Người hỗ trợ");
+
+  const severity = normalizeSeverity(input.severity);
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.risk.updateMany({
+      where: { id: risk.id, status: "OPEN" },
+      data: { status: "MATERIALIZED" },
+    });
+    if (updated.count === 0) throw new DomainError("Rủi ro này đã được chuyển thành vấn đề hoặc đã đóng", 409);
+
+    const issue = await tx.issue.create({
+      data: {
+        projectId: risk.projectId,
+        sprintId: risk.sprintId,
+        ownerId: risk.ownerId,
+        helperId: input.helperId ?? null,
+        ticketId: risk.ticketId,
+        sourceRiskId: risk.id,
+        originType: "ESCALATED_FROM_RISK",
+        wasAnticipated: true,
+        severity,
+        status: "OPEN",
+        title: risk.title,
+        actionPlan,
+        occurredAt: new Date(),
+      },
+    });
+    await tx.issueEvent.create({
+      data: {
+        issueId: issue.id,
+        eventType: "MATERIALIZED_FROM_RISK",
+        note: `Rủi ro đã xảy ra thực tế. Hành động khắc phục: ${actionPlan}`,
+        actorId: input.actorId,
+      },
+    });
+    return issue;
+  });
+}
+
+/** Tạo Issue đột xuất (không qua cột Rủi ro). */
+export async function createUnplannedIssue(input: {
+  projectId: string;
+  sprintId?: string | null;
+  actorId: string;
+  ownerId?: string | null;
+  title?: string | null;
+  severity?: string | null;
+  helperId?: string | null;
+  actionPlan?: string | null;
+  rootCause?: string | null;
+}) {
+  await assertProjectMember(input.actorId, input.projectId);
+  const title = (input.title ?? "").trim();
+  if (!title) throw new DomainError("Cần nhập mô tả vấn đề", 400);
+
+  const ownerId = input.ownerId || input.actorId;
+  await assertProjectUser(input.projectId, ownerId, "Người gặp vấn đề");
+  if (input.helperId) await assertProjectUser(input.projectId, input.helperId, "Người hỗ trợ");
+
+  let sprintId = input.sprintId;
+  if (!sprintId) {
+    const active = await prisma.sprint.findFirst({
+      where: { projectId: input.projectId, status: "ACTIVE" },
+      orderBy: { startDate: "asc" },
+    });
+    sprintId = active?.id;
+  }
+  if (!sprintId) throw new DomainError("Chưa có sprint đang chạy", 400);
+  const sprint = await prisma.sprint.findFirst({ where: { id: sprintId, projectId: input.projectId } });
+  if (!sprint) throw new DomainError("Sprint không thuộc dự án", 400);
+
+  const issue = await prisma.issue.create({
+    data: {
+      projectId: input.projectId,
+      sprintId,
+      ownerId,
+      helperId: input.helperId || null,
+      originType: "UNPLANNED_ISSUE",
+      wasAnticipated: false,
+      severity: normalizeSeverity(input.severity),
+      status: "OPEN",
+      title,
+      rootCause: input.rootCause?.trim() || null,
+      actionPlan: input.actionPlan?.trim() || null,
+      occurredAt: new Date(),
+    },
+  });
+  await prisma.issueEvent.create({
+    data: {
+      issueId: issue.id,
+      eventType: "UNPLANNED_ISSUE_CREATED",
+      note: "Vấn đề phát sinh ngoài danh sách rủi ro đã khai báo.",
+      actorId: input.actorId,
+    },
+  });
+  return issue;
+}
+
+/** Cập nhật Issue: nguyên nhân gốc, hành động, người hỗ trợ, mức, trạng thái xử lý thủ công. */
+export async function updateIssue(
+  issueId: string,
+  actorId: string,
+  data: {
+    rootCause?: string | null;
+    actionPlan?: string | null;
+    helperId?: string | null;
+    severity?: string | null;
+    status?: string | null;
+  },
+) {
+  const issue = await prisma.issue.findUnique({ where: { id: issueId } });
+  if (!issue) throw new DomainError("Không tìm thấy vấn đề", 404);
+  await assertProjectMember(actorId, issue.projectId);
+
+  const manager = await canManageDaily(actorId, issue.projectId, issue.sprintId);
+  if (actorId !== issue.ownerId && actorId !== issue.helperId && !manager) {
+    throw new DomainError("Chỉ người phụ trách hoặc Scrum Master/Leader được cập nhật vấn đề", 403);
+  }
+
+  const update: Record<string, unknown> = {};
+  const notes: string[] = [];
+
+  if (data.rootCause !== undefined) {
+    const value = (data.rootCause ?? "").trim();
+    if (!value && issue.originType.startsWith("AUTO_OVERDUE")) {
+      throw new DomainError("Issue quá hạn bắt buộc phải có nguyên nhân gốc", 400);
+    }
+    update.rootCause = value || null;
+    notes.push("Bổ sung nguyên nhân gốc");
+  }
+  if (data.actionPlan !== undefined) {
+    update.actionPlan = (data.actionPlan ?? "").trim() || null;
+    notes.push("Cập nhật hành động khắc phục");
+  }
+  if (data.helperId !== undefined) {
+    if (data.helperId) await assertProjectUser(issue.projectId, data.helperId, "Người hỗ trợ");
+    update.helperId = data.helperId || null;
+    notes.push("Cập nhật người hỗ trợ");
+  }
+  if (data.severity !== undefined) {
+    update.severity = normalizeSeverity(data.severity);
+    notes.push("Cập nhật mức độ");
+  }
+  if (data.status !== undefined && data.status !== null) {
+    const nextStatus = data.status;
+    if (!(MANUAL_STATUSES as readonly string[]).includes(nextStatus)) {
+      throw new DomainError("Trạng thái không hợp lệ", 400);
+    }
+    update.status = nextStatus;
+    update.resolvedAt = nextStatus === "RESOLVED" || nextStatus === "CLOSED" ? new Date() : null;
+    notes.push(`Chuyển trạng thái sang ${nextStatus}`);
+  }
+
+  if (Object.keys(update).length === 0) return issue;
+
+  const updated = await prisma.issue.update({ where: { id: issueId }, data: update });
+  if (notes.length > 0) {
+    await prisma.issueEvent.create({
+      data: { issueId, eventType: "ISSUE_UPDATED", note: notes.join("; "), actorId },
+    });
+  }
+  return updated;
+}
+
+/** Cam kết trong ngày: chỉ owner hoặc SM/Leader/PO được đánh dấu hoàn thành. */
+export async function updateCommitment(
+  commitmentId: string,
+  actorId: string,
+  input: { status?: string | null; title?: string | null; targetTime?: string | null },
+) {
+  const commitment = await prisma.dailyCommitment.findUnique({
+    where: { id: commitmentId },
+    include: { dailyEntry: { include: { session: { include: { sprint: true } } } } },
+  });
+  if (!commitment) throw new DomainError("Không tìm thấy cam kết", 404);
+
+  const projectId = commitment.dailyEntry.session.sprint.projectId;
+  const sprintId = commitment.dailyEntry.session.sprint.id;
+  await assertProjectMember(actorId, projectId);
+
+  const manager = await canManageDaily(actorId, projectId, sprintId);
+  if (actorId !== commitment.ownerId && !manager) {
+    throw new DomainError("Chỉ chủ cam kết hoặc Scrum Master/Leader được cập nhật", 403);
+  }
+  if (commitment.status === "MISSED_CARRIED_OVER") {
+    throw new DomainError("Cam kết đã quá hạn và chuyển thành vấn đề, không thể đổi trạng thái", 409);
+  }
+
+  const data: Record<string, unknown> = {};
+  if (input.status !== undefined) {
+    if (input.status !== "PLANNED" && input.status !== "COMPLETED" && input.status !== "OPEN") {
+      throw new DomainError("Trạng thái cam kết không hợp lệ", 400);
+    }
+    if (input.status === "OPEN") {
+      throw new DomainError("Trạng thái không hợp lệ", 400);
+    }
+    data.status = input.status;
+    data.completedAt = input.status === "COMPLETED" ? new Date() : null;
+  }
+  if (input.title !== undefined) {
+    const value = (input.title ?? "").trim();
+    if (!value) throw new DomainError("Nội dung cam kết không được rỗng", 400);
+    data.title = value;
+  }
+  if (input.targetTime !== undefined) data.targetTime = input.targetTime?.trim() || null;
+
+  if (Object.keys(data).length === 0) return commitment;
+  return prisma.dailyCommitment.update({ where: { id: commitmentId }, data });
+}
