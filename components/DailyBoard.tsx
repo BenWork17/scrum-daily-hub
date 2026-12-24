@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { showToast } from "@/lib/client-toast";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
+import { formatMentorDailySummary } from "@/lib/domain/daily-share";
 import type { DailyBoardData, DailyCommitment, DailyMember } from "@/lib/domain/daily-data";
 
 function formatClock(seconds: number): string {
@@ -415,6 +416,28 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | "issue" | "risk">("all");
   const [rolloverBusy, setRolloverBusy] = useState(false);
+  const [origin, setOrigin] = useState("");
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const sharePath =
+    data.isLeader && data.shareToken
+      ? `/share/daily?project=${encodeURIComponent(data.projectId)}&date=${encodeURIComponent(data.today)}&token=${encodeURIComponent(data.shareToken)}`
+      : "";
+  const shareUrl = sharePath ? `${origin}${sharePath}` : "";
+  const mentorSummary =
+    data.isLeader && sharePath ? formatMentorDailySummary(data, shareUrl) : "";
+
+  async function copyText(text: string, successMessage: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMessage);
+    } catch {
+      showToast("Không copy được vào clipboard.");
+    }
+  }
 
   const visibleMembers = data.members.filter((member) => {
     if (filter === "issue") return member.issues.length > 0;
@@ -448,14 +471,29 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
     <>
       <header className="page-head">
         <div>
-          <h1>Daily hôm nay</h1>
+          <h1>{data.isToday ? "Daily hôm nay" : `Daily ngày ${data.today}`}</h1>
           <p className="sub">
             {data.sprintName} · {data.dateLabel}
           </p>
         </div>
         <div className="head-actions">
-          <DailyTimer />
-          {data.canManage && (
+          <input
+            type="date"
+            className="date-jump"
+            value={data.today}
+            aria-label="Chọn ngày xem Daily"
+            onChange={(event) => {
+              const nextDate = event.target.value;
+              router.push(nextDate ? `/daily?date=${encodeURIComponent(nextDate)}` : "/daily");
+            }}
+          />
+          {!data.isToday && (
+            <Link className="btn ghost" href="/daily">
+              Hôm nay
+            </Link>
+          )}
+          {data.isToday && <DailyTimer />}
+          {data.canManage && data.isToday && (
             <button className="btn ghost" type="button" onClick={() => void runRollover()} disabled={rolloverBusy}>
               {rolloverBusy ? "Đang chốt…" : "Chốt ngày"}
             </button>
@@ -520,6 +558,39 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         </div>
         <span className="hint">Bấm “Đã xảy ra →” khi rủi ro thành sự thật</span>
       </div>
+
+      {data.isLeader && data.shareToken && (
+        <section className="mentor-panel" aria-label="Tóm tắt Daily gửi Mentor">
+          <div className="mentor-panel-head">
+            <div>
+              <strong>Báo cáo Daily gửi Mentor</strong>
+              <span className="muted" style={{ fontSize: 11.5, marginLeft: 8 }}>
+                Chỉ Leader thấy
+              </span>
+            </div>
+            <div className="head-actions">
+              <button
+                className="btn primary sm"
+                type="button"
+                onClick={() => void copyText(mentorSummary, "Đã copy tóm tắt Daily gửi Mentor.")}
+              >
+                Copy tóm tắt gửi Mentor
+              </button>
+              <button
+                className="btn ghost sm"
+                type="button"
+                onClick={() => void copyText(shareUrl, "Đã copy link Daily chỉ xem cho Mentor.")}
+              >
+                Copy link ngày này
+              </button>
+            </div>
+          </div>
+          <details className="mentor-preview">
+            <summary>Xem trước nội dung sẽ gửi</summary>
+            <pre className="mentor-pre">{mentorSummary}</pre>
+          </details>
+        </section>
+      )}
 
       {data.canManage && data.members.length === 0 && (
         <div className="demo-note">

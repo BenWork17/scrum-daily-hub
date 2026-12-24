@@ -471,3 +471,10 @@ svg{display:block}
 .ac-add:hover { color: var(--indigo); border-color: var(--indigo); background: var(--indigo-soft); }
 .table.wide { min-width: 920px; }
 .row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.date-jump{height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:12.5px}
+.mentor-panel{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.mentor-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px}
+.mentor-preview{margin-top:8px}
+.mentor-preview summary{cursor:pointer;font-size:12px;color:var(--muted);user-select:none}
+.mentor-pre{margin:8px 0 0;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;font-family:inherit}

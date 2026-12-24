@@ -11,13 +11,19 @@ export const metadata: Metadata = {
   title: "Daily hôm nay",
 };
 
-export default async function DailyPage() {
+export default async function DailyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   const user = await requireUser();
   const context = await getWorkspaceContext(user.id);
   if (!context) redirect("/projects");
 
+  const { date } = await searchParams;
+
   try {
-    const data = await getDailyBoardData(context);
+    const data = await getDailyBoardData(context, date);
     return (
       <div className="screen is-active">
         <DailyBoard data={data} />

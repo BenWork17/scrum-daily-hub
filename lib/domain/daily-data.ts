@@ -3,6 +3,7 @@ import { canManageDaily, SPRINT_ROLE_QA, SPRINT_ROLE_SM } from "@/lib/domain/rba
 import { runDayRollover } from "@/lib/domain/rollover";
 import { roleLabelFor, type WorkspaceContext } from "@/lib/domain/workspace";
 import {
+  currentWorkDate,
   dateLabelVi,
   minutesToLabel,
   previousWorkingDay,
@@ -10,6 +11,8 @@ import {
   workingMinutesBetween,
   type WorkSchedule,
 } from "@/lib/working-time";
+import { getActiveSprint } from "@/lib/domain/sprints";
+import { createDailyShareToken, isValidDateParam } from "@/lib/domain/daily-share";
 
 export type ChipTone = "rose" | "amber" | "emerald" | "indigo" | "neutral";
 export type DailyChip = { label: string; tone: ChipTone };
@@ -65,13 +68,17 @@ export type DailyMember = {
 
 export type DailyBoardData = {
   projectId: string;
+  projectName: string;
   sprintId: string;
   sprintName: string;
   sprintGoal: string;
   dateLabel: string;
   today: string;
+  isToday: boolean;
   currentUserId: string;
   canManage: boolean;
+  isLeader: boolean;
+  shareToken: string | null;
   stats: {
     attendance: number;
     memberCount: number;
@@ -129,18 +136,39 @@ function formatTime(value: Date): string {
   return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
 }
 
-export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBoardData> {
-  const { project, sprint, today } = user;
+export async function getDailyBoardData(
+  user: WorkspaceContext,
+  requestedDate?: string | null,
+  options?: { readOnly?: boolean }
+): Promise<DailyBoardData> {
+  const readOnly = options?.readOnly === true;
+  const targetDate = isValidDateParam(requestedDate) ? requestedDate : user.today;
+  const isToday = !readOnly && targetDate === user.today;
+  const { project } = user;
   const holidays = new Set(user.holidays);
   const schedule: WorkSchedule = scheduleOf(project);
 
-  const rollover = await runDayRollover(project.id, today);
+  const matchedSprint = await prisma.sprint.findFirst({
+    where: {
+      projectId: project.id,
+      startDate: { lte: targetDate },
+      endDate: { gte: targetDate },
+    },
+    orderBy: { startDate: "asc" },
+  });
+  const sprint = matchedSprint ?? user.sprint;
+
+  const rollover = isToday ? await runDayRollover(project.id, targetDate) : { createdIssues: 0 };
 
   let session = await prisma.dailySession.findUnique({
-    where: { sprintId_date: { sprintId: sprint.id, date: today } },
+    where: { sprintId_date: { sprintId: sprint.id, date: targetDate } },
   });
-  if (!session) {
-    session = await prisma.dailySession.create({ data: { sprintId: sprint.id, date: today } });
+  if (!session && isToday) {
+    session = await prisma.dailySession.upsert({
+      where: { sprintId_date: { sprintId: sprint.id, date: targetDate } },
+      update: {},
+      create: { sprintId: sprint.id, date: targetDate },
+    });
   }
 
   const memberRows = await prisma.projectMember.findMany({
@@ -150,28 +178,28 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
   });
   const memberIds = memberRows.map((m) => m.userId);
 
-  for (const member of memberRows) {
-    const existing = await prisma.dailyEntry.findUnique({
-      where: { sessionId_memberId: { sessionId: session.id, memberId: member.userId } },
-      select: { id: true },
-    });
-    if (!existing) {
-      await prisma.dailyEntry.create({
-        data: { sessionId: session.id, memberId: member.userId },
+  if (session && isToday) {
+    for (const member of memberRows) {
+      await prisma.dailyEntry.upsert({
+        where: { sessionId_memberId: { sessionId: session.id, memberId: member.userId } },
+        update: {},
+        create: { sessionId: session.id, memberId: member.userId },
       });
     }
   }
 
-  const previousDay = previousWorkingDay(today, holidays);
+  const previousDay = previousWorkingDay(targetDate, holidays);
   const [entries, roleRows, doneTickets, previousDoneCommitments, issues, parking, allMembers, membership] =
     await Promise.all([
-      prisma.dailyEntry.findMany({
-        where: { sessionId: session.id },
-        include: {
-          commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
-          risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
-        },
-      }),
+      session
+        ? prisma.dailyEntry.findMany({
+            where: { sessionId: session.id },
+            include: {
+              commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
+              risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
+            },
+          })
+        : Promise.resolve([]),
       prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
       prisma.ticket.findMany({
         where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
@@ -197,7 +225,9 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
         include: { helper: true },
         orderBy: { occurredAt: "asc" },
       }),
-      prisma.parkingLotItem.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } }),
+      session
+        ? prisma.parkingLotItem.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } })
+        : Promise.resolve([]),
       prisma.projectMember.findMany({
         where: { projectId: project.id },
         include: { user: true },
@@ -208,7 +238,8 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
       }),
     ]);
 
-  const canManage = membership
+  const isLeader = !readOnly && membership?.role === "LEADER";
+  const canManage = !readOnly && membership && isToday
     ? await canManageDaily(user.userId, project.id, sprint.id)
     : false;
 
@@ -244,7 +275,7 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
     ];
 
     const commitments: DailyCommitment[] = (entry?.commitments ?? []).map((commitment) => {
-      const canChange = member.userId === user.userId || canManage;
+      const canChange = isToday && (member.userId === user.userId || canManage);
       return {
         id: commitment.id,
         title: commitment.title,
@@ -281,7 +312,7 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
           helperName: issue.helper?.name ?? null,
           rootCause: issue.rootCause,
           needsRootCause,
-          canEditRootCause: needsRootCause && (issue.ownerId === user.userId || canManage),
+          canEditRootCause: isToday && needsRootCause && (issue.ownerId === user.userId || canManage),
           actionPlan: issue.actionPlan,
         };
       });
@@ -308,13 +339,17 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
   const allIssues = issues;
   return {
     projectId: project.id,
+    projectName: project.name,
     sprintId: sprint.id,
     sprintName: sprint.name,
     sprintGoal: sprint.goal,
-    dateLabel: dateLabelVi(today),
-    today,
+    dateLabel: dateLabelVi(targetDate),
+    today: targetDate,
+    isToday,
     currentUserId: user.userId,
     canManage,
+    isLeader,
+    shareToken: isLeader ? createDailyShareToken(project.id) : null,
     stats: {
       attendance: members.filter((m) => m.checkedInLabel !== null).length,
       memberCount: members.length,
@@ -331,4 +366,64 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
     })),
     rolloverCreated: rollover.createdIssues,
   };
+}
+
+export async function getDailyShareBoardData(
+  projectId: string,
+  requestedDate?: string | null
+): Promise<DailyBoardData | null> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { holidays: true },
+  });
+  if (!project) return null;
+
+  const holidays = project.holidays.map((h) => h.date);
+  const today = currentWorkDate(new Date(), new Set(holidays));
+  const targetDate = isValidDateParam(requestedDate) ? requestedDate : today;
+  const sprint =
+    (await prisma.sprint.findFirst({
+      where: {
+        projectId: project.id,
+        startDate: { lte: targetDate },
+        endDate: { gte: targetDate },
+      },
+      orderBy: { startDate: "asc" },
+    })) ?? (await getActiveSprint(project.id, targetDate));
+
+  if (!sprint) return null;
+
+  const context: WorkspaceContext = {
+    userId: "",
+    project: {
+      id: project.id,
+      name: project.name,
+      startDate: project.startDate,
+      endDate: project.endDate,
+      dailyTime: project.dailyTime,
+      weeklyTime: project.weeklyTime,
+      workStart: project.workStart,
+      lunchStart: project.lunchStart,
+      lunchEnd: project.lunchEnd,
+      workEnd: project.workEnd,
+    },
+    sprint: {
+      id: sprint.id,
+      name: sprint.name,
+      goal: sprint.goal,
+      startDate: sprint.startDate,
+      endDate: sprint.endDate,
+      status: sprint.status,
+    },
+    membershipRole: "GUEST",
+    roleLabel: "Mentor (Chỉ xem)",
+    today: targetDate,
+    holidays,
+    sprintDay: 1,
+    sprintLength: 1,
+    scrumMasterName: null,
+    qualityOwnerName: null,
+  };
+
+  return getDailyBoardData(context, targetDate, { readOnly: true });
 }
