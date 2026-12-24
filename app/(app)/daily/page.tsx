@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { DailyBoard } from "@/components/DailyBoard";
 import { requireUser } from "@/lib/auth";
 import { getDailyBoardData } from "@/lib/domain/daily-data";
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 export default async function DailyPage() {
   const user = await requireUser();
   const context = await getWorkspaceContext(user.id);
-  if (!context) return null;
+  if (!context) redirect("/projects");
 
   try {
     const data = await getDailyBoardData(context);

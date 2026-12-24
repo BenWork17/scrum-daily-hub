@@ -1,18 +1,33 @@
 # Scrum Daily Hub
 
-Web app quản lý nhịp làm việc Agile Scrum hằng ngày cho nhóm 5 thành viên, trọng tâm là **buổi Daily 15 phút với mô hình tách bạch Rủi ro (chưa xảy ra) và Vấn đề (đã xảy ra)**.
+Web app quản lý nhịp làm việc Agile Scrum hằng ngày cho nhóm nhỏ, trọng tâm là **buổi Daily 15 phút với mô hình tách bạch Rủi ro (chưa xảy ra) và Vấn đề (đã xảy ra)**.
 
 Giao diện bản gọn lấy cảm hứng từ [template Figma](https://www.figma.com/design/rM1Iyl2FEAV70dRIPBcT20/AI-Project-Management-Views-UI-Kit--Kanban--Gantt---Calendar--Community-), đã cắt bớt phần AI/SaaS không cần thiết. Đặc tả thiết kế ở [`design/simplified-ui.md`](design/simplified-ui.md).
 
-![Daily hôm nay](design/app-screenshots/daily.png)
+> **Không có dữ liệu mẫu.** Hệ thống bắt đầu với cơ sở dữ liệu trống. Người dùng đầu tiên tạo tài khoản Leader, tự tạo dự án, thêm thành viên và giao việc Daily cho từng người.
+
+> `requirements_spec.md` và `implementation_plan.md` là tài liệu phân tích/kế hoạch ban đầu. Ứng dụng hiện tại đã bỏ seed dữ liệu mẫu và bổ sung luồng thiết lập, tạo dự án, quản lý thành viên và giao việc Daily.
+
+## Luồng sử dụng lần đầu
+
+1. Chạy app, mở trình duyệt → hệ thống chuyển tới `/setup` để **tạo tài khoản Leader đầu tiên**.
+2. Vào **Dự án & Thành viên** → **Tạo dự án**: nhập tên, ngày bắt đầu, số tuần, giờ họp Daily/cuối tuần, mục tiêu Sprint 1. Hệ thống tự sinh các sprint theo tuần (Sprint 1 đang chạy) và đưa bạn vào vai **Leader**.
+3. Trong **Thành viên**: thêm người bằng email + tên + vai trò.
+   - Email đã có tài khoản → được thêm vào dự án ngay.
+   - Email mới → tạo tài khoản mới với **mật khẩu tạm** hiển thị sau khi thêm; gửi email + mật khẩu đó cho người đó để đăng nhập.
+4. Vào **Daily**: form **Giao việc hôm nay** (chọn thành viên, nội dung/ý tưởng cần hoàn thành, giờ mục tiêu) → việc xuất hiện ngay ở cột “Cam kết hôm nay” của người đó.
+5. Thành viên có thể tự **Check-in**, tick hoàn thành cam kết; Leader/PO/SM có thể check-in thay, giao việc thay, tick hoàn thành thay và xóa việc giao nhầm.
+6. Cuối sprint, tại **Dự án & Thành viên** Leader/PO có thể kết thúc sprint đang chạy để bắt đầu sprint kế tiếp. Mỗi ngày, Leader mở Daily để giao việc cho ngày làm việc hiện tại; cam kết chưa xong khi sang ngày làm việc mới sẽ tự chuyển thành Issue (khi mở Daily hoặc bấm “Chốt ngày”).
 
 ## Chức năng đã có
 
-- **Đăng nhập** email/mật khẩu (session cookie, mật khẩu băm scrypt) và đổi nhanh người dùng demo để thử phân quyền.
-- **Daily hôm nay**: bảng 5 cột theo thành viên; tự động rollover cam kết quá hạn sang Issue (lazy, idempotent); đồng hồ 15 phút; lọc theo Issue/Risk; tick hoàn thành cam kết; bổ sung nguyên nhân gốc cho Issue tự động; chuyển Rủi ro thành Vấn đề bằng biểu mẫu; nút **Chốt ngày**; Parking Lot.
+- **Xác thực**: thiết lập tài khoản đầu tiên (`/setup`), đăng nhập/đăng xuất bằng session cookie, mật khẩu băm scrypt.
+- **Nhiều dự án**: tạo dự án mới (tự sinh sprint theo tuần), chọn/chuyển dự án ở sidebar hoặc trang Dự án; dữ liệu Daily/Board/Báo cáo luôn theo dự án đang chọn.
+- **Thành viên**: Leader/Product Owner thêm thành viên, tạo tài khoản mới với mật khẩu tạm, gán vai trò Leader / Developer / Product Owner.
+- **Daily**: bảng 5 cột theo thành viên; Leader/PO/SM **giao việc cho từng người mỗi ngày** (và xóa khi giao nhầm); check-in; tick hoàn thành; bổ sung nguyên nhân gốc cho Issue tự động; tự động rollover cam kết quá hạn (idempotent); đồng hồ 15 phút; lọc Issue/Risk; chuyển Rủi ro thành Vấn đề; nút **Chốt ngày**; Parking Lot.
 - **Sprint Board**: 4 cột, tiến độ AC, trạng thái PR và cảnh báo **PR quá 4h**.
 - **Rủi ro & Vấn đề**: 2 tab, khai báo Rủi ro hoặc Vấn đề, chuyển Risk → Issue, hiển thị nguồn gốc + SLA.
-- **Backlog & Planning**: danh sách story, cảnh báo `Thiếu AC` / `Nên tách nhỏ`, rail Sprint với velocity hint; tạo User Story kèm AC; **khóa phạm vi sprint đang chạy** (non-PO nhận 403).
+- **Backlog & Planning**: danh sách story, cảnh báo `Thiếu AC` / `Nên tách nhỏ`, rail Sprint + velocity hint; tạo User Story kèm AC; **khóa phạm vi sprint đang chạy** (non-PO nhận 403).
 - **Demo & Retro**: tab Demo; Retro 3 cột; thêm thẻ; bỏ phiếu tối đa 3 phiếu/người; hiển thị Action Item sprint trước; chốt đúng 1 Action Item và tự tạo thẻ cải tiến cho sprint kế tiếp.
 - **Báo cáo**: 4 chỉ số, 2 biểu đồ thanh, xuất Markdown.
 - **Kiểm soát**: RBAC ở tầng domain; PR/AC gate trước khi ticket chuyển `DONE`; rollover + SLA 1h/4h tính theo giờ làm việc (bỏ cuối tuần, ngày lễ, giờ nghỉ trưa).
@@ -28,11 +43,11 @@ Yêu cầu Node 20+.
 ```powershell
 npm install
 Copy-Item .env.example .env
-npm run db:reset      # tạo DB + seed dữ liệu mẫu
+npm run db:reset      # tạo cấu trúc DB trống (không có dữ liệu mẫu)
 npm run dev           # http://localhost:3000
 ```
 
-> `npm run db:reset` sẽ **xóa dữ liệu hiện có** rồi seed lại. Không chạy nếu đang muốn giữ dữ liệu.
+Lần đầu mở app sẽ vào `/setup` để tạo tài khoản Leader. Muốn xóa sạch và làm lại từ đầu: `npm run db:reset` (xóa toàn bộ dữ liệu, không seed).
 
 Build và chạy bản production:
 
@@ -47,42 +62,32 @@ Chạy test:
 npm test
 ```
 
-## Tài khoản mẫu
+### Biến môi trường
 
-| Vai trò | Email |
-| --- | --- |
-| Product Owner (Mentor) | `mentor@scrum.local` |
-| Leader | `bao@scrum.local` |
-| Scrum Master (Sprint 1) | `chuong@scrum.local` |
-| Quality Owner (Sprint 1) | `huy@scrum.local` |
-| Developer | `minh@scrum.local` |
-| Developer | `nam@scrum.local` |
-
-Mật khẩu chung: `123456`. Trang đăng nhập cũng có nút vào nhanh từng tài khoản (có thể tắt bằng `ALLOW_DEV_SWITCH=0` trong `.env`).
-
-## Dữ liệu mẫu
-
-`prisma/seed.ts` sinh dữ liệu **theo ngày chạy lệnh**:
-
-- Sprint 1 = tuần hiện tại (Thứ Hai → Chủ Nhật), Sprint 0 = tuần trước, Sprint 2–5 = các tuần sau; dự án dài 6 tuần. Ngày lễ `2027-01-01`.
-- 5 thành viên + Mentor; phân công Scrum Master / Quality Owner luân phiên theo sprint.
-- Ticket Sprint 0 đã DONE (tạo velocity cho sprint trước), ticket Sprint 1 đủ trạng thái, backlog 5 story.
-- **Một cam kết chưa hoàn thành của ngày làm việc trước** được seed ở trạng thái `PLANNED`; lần đầu mở Daily, Rollover tự chuyển thành Issue `AUTO_OVERDUE_COMMITMENT` (chạy lại không tạo trùng).
-- Retro Sprint 1 có sẵn thẻ + phiếu bầu; Retro Sprint 0 có Action Item để màn Retro hiển thị phần kiểm chứng.
-
-Nếu chạy seed vào cuối tuần, mốc "hôm nay" lùi về ngày làm việc gần nhất.
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `DATABASE_URL` | `file:./dev.db` | Đường dẫn SQLite (đổi sang PostgreSQL khi triển khai thật) |
+| `COOKIE_SECURE` | (tắt) | Đặt `1` khi chạy sau HTTPS để bật cookie `Secure` |
 
 ## API chính
 
 | Method & đường dẫn | Mục đích | Phân quyền |
 | --- | --- | --- |
-| `POST /api/auth/login` / `switch` / `logout` | Đăng nhập, đổi user demo, đăng xuất | công khai / session |
+| `POST /api/auth/setup` | Tạo tài khoản đầu tiên | chỉ khi DB chưa có người dùng |
+| `POST /api/auth/login` / `logout` | Đăng nhập, đăng xuất | công khai / session |
+| `POST /api/projects` | Tạo dự án + các sprint theo tuần | người dùng đã đăng nhập (người tạo thành Leader) |
+| `POST /api/projects/switch` | Chọn dự án đang làm việc | thành viên dự án |
+| `POST /api/projects/[id]/members` | Thêm thành viên (tạo tài khoản nếu email mới) | Leader/PO của dự án |
+| `POST /api/projects/[id]/sprint/advance` | Kết thúc sprint đang chạy, bắt đầu sprint kế tiếp | Leader/PO/SM |
 | `POST /api/projects/[id]/rollover` | Chạy Rollover + đánh giá SLA (idempotent) | SM/Leader/PO |
+| `POST /api/commitments` | Leader/PO/SM **giao việc Daily** cho thành viên (hoặc tự thêm cho mình) | SM/Leader/PO hoặc chính chủ |
+| `PATCH /api/commitments/[id]` | Tick hoàn thành / cập nhật cam kết | chủ cam kết hoặc SM/Leader/PO |
+| `DELETE /api/commitments/[id]` | Xóa việc giao nhầm (chặn nếu đã sinh Issue) | chủ cam kết hoặc SM/Leader/PO |
+| `POST /api/daily/checkin` | Check-in Daily (self hoặc thay) | chính chủ hoặc SM/Leader/PO |
 | `POST /api/risks` | Khai báo rủi ro | thành viên dự án |
 | `POST /api/risks/[id]/materialize` | Risk → Issue | thành viên dự án |
 | `POST /api/issues` | Tạo Issue đột xuất | thành viên dự án |
 | `PATCH /api/issues/[id]` | Nguyên nhân gốc, hành động, người hỗ trợ, trạng thái | owner/helper/SM/Leader/PO |
-| `PATCH /api/commitments/[id]` | Cập nhật cam kết | owner/SM/Leader/PO |
 | `POST /api/tickets` | Tạo User Story; thêm vào sprint đang chạy | PO (khi sprint ACTIVE) |
 | `PATCH /api/tickets/[id]` | Trạng thái ticket, PR, AC | thành viên dự án; chặn `DONE` khi AC/PR chưa đạt |
 | `POST /api/retro/cards` | Thêm thẻ Retro | thành viên dự án |
@@ -92,38 +97,39 @@ Nếu chạy seed vào cuối tuần, mốc "hôm nay" lùi về ngày làm vi�
 
 ## Kiểm thử
 
-`npm test` chạy 12 test Vitest:
+`npm test` chạy **19 test Vitest**:
 
 - `tests/working-time.test.ts`: giờ làm việc qua nghỉ trưa, cuối tuần, ngày lễ; lùi giờ làm việc.
 - `tests/domain.test.ts`: rollover tạo đúng 1 Issue và idempotent; Risk → Issue (kể cả chặn chuyển lần 2); RBAC 403 khi Developer thêm ticket vào sprint ACTIVE; chặn ticket 8 điểm vào sprint; DONE gate theo AC + PR.
+- `tests/setup.test.ts`: tạo dự án sinh sprint đúng (không sinh dữ liệu mẫu); thêm thành viên mới có mật khẩu tạm; Leader giao việc Daily / Developer bị 403 khi giao cho người khác / tự thêm cho mình; xóa cam kết.
+- `tests/flow.test.ts`: chuyển sprint; check-in Daily (tự check-in, chặn Developer check-in thay, Leader check-in thay).
 
 ## Cấu trúc thư mục
 
 ```
-app/                 pages (login, (app)/daily|board|risks|backlog|retro|reports), API routes, globals.css
-components/          Sidebar, DailyBoard, RisksView, BacklogView, RetroView, các dialog
-lib/                 auth, prisma client, working-time, API helpers
-lib/domain/          rollover, issues, risks, tickets, retro, reports, rbac, data loaders
-prisma/              schema + seed
+app/                 pages (setup, login, (app)/daily|board|risks|backlog|retro|reports|projects), API routes, globals.css
+components/          Sidebar, DailyBoard, ProjectsView, RisksView, BacklogView, RetroView, các dialog
+lib/                 auth, prisma client, working-time, projects helper, API helpers
+lib/domain/          rollover, issues, risks, tickets, retro, reports, rbac, projects, members, commitments, daily, data loaders
+prisma/              schema (không có seed dữ liệu mẫu)
 tests/               Vitest
-design/              thiết kế + prototype + ảnh chụp
+design/              thiết kế + prototype tĩnh (có dữ liệu minh hoạ trong bản thiết kế)
 requirements_spec.md, implementation_plan.md
 ```
 
 ## Giới hạn đã biết (làm tiếp)
 
 - Chưa có kéo–thả Kanban; chưa có UI cập nhật trạng thái ticket / tick AC / cập nhật PR (đã có API `PATCH /api/tickets/[id]` và quy tắc chặn DONE ở tầng domain).
-- Chưa có UI thêm Parking Lot, tạo/sửa cam kết ngoài tick hoàn thành, điểm danh.
-- Chưa có màn quản lý dự án/sprint/thành viên/lịch nghỉ lễ (dữ liệu nằm ở DB; rollover đã đọc bảng `Holiday`).
-- Chưa có UI cấu hình luân phiên SM/QA (seed đã gán sẵn theo sprint).
+- Chưa có màn sửa thông tin dự án, xóa thành viên, đổi vai trò thành viên; chưa đặt lịch nghỉ lễ qua UI (rollover đã đọc bảng `Holiday`).
+- Chưa có UI thêm Parking Lot, tạo/sửa cam kết ngoài tick hoàn thành; cam kết Leader giao hiện chỉ áp dụng cho ngày làm việc hiện tại (mỗi ngày Leader mở Daily để giao tiếp).
+- Chưa có UI cấu hình luân phiên Scrum Master / Quality Owner theo sprint (dữ liệu đã hỗ trợ; có thể bổ sung sau). Khi chưa gán SM/QA, quyền điều hành nằm ở Leader/PO.
 - Demo chưa có ghi chú Mentor / tạo ticket từ góp ý; báo cáo chưa có burndown, velocity nhiều sprint, CSV.
 - Responsive mới ở mức cơ bản (sidebar thu thành thanh trên, Daily cuộn ngang); luồng thao tác nhanh trên mobile chưa tối ưu.
-- `ALLOW_DEV_SWITCH` chỉ dành cho demo/local; không bật ở môi trường thật.
+- Hệ thống xác thực dùng session cookie; chưa có đặt lại mật khẩu, xác thực email, giới hạn đăng nhập sai.
 
 ## Ghi chú Figma
 
 - Thiết kế gọn: [`design/simplified-ui.md`](design/simplified-ui.md)
 - Phân tích template: [`design/figma/template-analysis.md`](design/figma/template-analysis.md)
-- Prototype tĩnh bấm được: [`design/prototype/index.html`](design/prototype/index.html)
-- Ảnh chụp app: [`design/app-screenshots/`](design/app-screenshots/)
+- Prototype tĩnh bấm được: [`design/prototype/index.html`](design/prototype/index.html) (dùng dữ liệu minh hoạ cho thiết kế)
 - Personal Access Token của Figma được lưu ngoài repo tại `%USERPROFILE%\.figma\token`, không nằm trong mã nguồn.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { showToast } from "@/lib/client-toast";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
@@ -108,9 +109,120 @@ function RootCauseForm({ issueId }: { issueId: string }) {
   );
 }
 
+function AssignForm({ data }: { data: DailyBoardData }) {
+  const router = useRouter();
+  const [ownerId, setOwnerId] = useState(data.members[0]?.id ?? "");
+  const [title, setTitle] = useState("");
+  const [time, setTime] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!data.members.some((member) => member.id === ownerId)) {
+      setOwnerId(data.members[0]?.id ?? "");
+    }
+  }, [data.members, ownerId]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    if (!ownerId) {
+      setError("Chưa có thành viên để giao việc.");
+      return;
+    }
+    if (!title.trim()) {
+      setError("Cần nhập nội dung giao việc.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/commitments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: data.projectId,
+          ownerId,
+          title,
+          targetTime: time || null,
+        }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không giao được việc.");
+      setTitle("");
+      setTime("");
+      showToast("Đã giao việc vào Daily hôm nay.");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không giao được việc.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="assign-bar" onSubmit={submit}>
+      <span className="assign-label">Giao việc hôm nay</span>
+      <select
+        value={ownerId}
+        onChange={(event) => setOwnerId(event.target.value)}
+        aria-label="Giao cho thành viên"
+      >
+        {data.members.map((member) => (
+          <option key={member.id} value={member.id}>
+            {member.name}
+          </option>
+        ))}
+      </select>
+      <input
+        type="text"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="Ý tưởng / đầu ra cần hoàn thành"
+        aria-label="Nội dung giao việc"
+      />
+      <input
+        type="time"
+        value={time}
+        onChange={(event) => setTime(event.target.value)}
+        aria-label="Giờ mục tiêu (tuỳ chọn)"
+        title="Giờ mục tiêu (tuỳ chọn)"
+      />
+      <button className="btn primary" type="submit" disabled={saving || !ownerId}>
+        {saving ? "Đang giao…" : "Giao việc"}
+      </button>
+      {error && (
+        <p className="assign-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData }) {
   const router = useRouter();
   const [busyCommitment, setBusyCommitment] = useState<string | null>(null);
+  const [busyCheckIn, setBusyCheckIn] = useState(false);
+
+  async function checkIn() {
+    if (busyCheckIn) return;
+    setBusyCheckIn(true);
+    try {
+      const response = await fetch("/api/daily/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: data.projectId, memberId: member.id }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không check-in được.");
+      showToast(`${member.name} đã check-in.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không check-in được.");
+    } finally {
+      setBusyCheckIn(false);
+    }
+  }
 
   async function toggleCommitment(commitment: DailyCommitment) {
     if (!commitment.canToggle || busyCommitment) return;
@@ -127,6 +239,23 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
       router.refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Không cập nhật được cam kết.");
+    } finally {
+      setBusyCommitment(null);
+    }
+  }
+
+  async function removeCommitment(commitment: DailyCommitment) {
+    if (!commitment.canDelete || busyCommitment) return;
+    if (!window.confirm(`Xóa "${commitment.title}" khỏi Daily hôm nay?`)) return;
+    setBusyCommitment(commitment.id);
+    try {
+      const response = await fetch(`/api/commitments/${commitment.id}`, { method: "DELETE" });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không xóa được công việc.");
+      showToast("Đã xóa công việc khỏi Daily.");
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không xóa được công việc.");
     } finally {
       setBusyCommitment(null);
     }
@@ -153,6 +282,16 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
               <div className="checkin" style={{ color: "var(--faint)" }}>
                 <span className="dot" />
                 Chưa check-in
+                {(member.id === data.currentUserId || data.canManage) && (
+                  <button
+                    className="checkin-btn"
+                    type="button"
+                    disabled={busyCheckIn}
+                    onClick={() => void checkIn()}
+                  >
+                    {busyCheckIn ? "…" : "Check-in"}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -204,6 +343,18 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
                 <div className="meta">
                   {commitment.code && <span className="code">{commitment.code}</span>}
                   {commitment.targetTime && <span className="chip">{commitment.targetTime}</span>}
+                  {commitment.canDelete && (
+                    <button
+                      className="remove"
+                      type="button"
+                      aria-label={`Xóa công việc: ${commitment.title}`}
+                      title="Xóa công việc"
+                      disabled={busyCommitment === commitment.id}
+                      onClick={() => void removeCommitment(commitment)}
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -369,6 +520,25 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         </div>
         <span className="hint">Bấm “Đã xảy ra →” khi rủi ro thành sự thật</span>
       </div>
+
+      {data.canManage && data.members.length === 0 && (
+        <div className="demo-note">
+          Chưa có thành viên nào trong dự án.{" "}
+          <Link href="/projects" style={{ fontWeight: 600, textDecoration: "underline" }}>
+            Thêm thành viên
+          </Link>{" "}
+          để giao việc Daily.
+        </div>
+      )}
+
+      {data.canManage && data.members.length > 0 && (
+        <>
+          <AssignForm data={data} />
+          <p className="assign-hint">
+            Việc giao hôm nay hiện ngay ở cột “Cam kết hôm nay” của từng người; thành viên có thể tự tick hoàn thành.
+          </p>
+        </>
+      )}
 
       <div className="matrix-wrap">
         <div className="matrix">

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { currentWorkDate, dayNumberInSprint, parseDate } from "@/lib/working-time";
 import { getActiveSprint } from "@/lib/domain/sprints";
 import { SPRINT_ROLE_QA, SPRINT_ROLE_SM } from "@/lib/domain/rbac";
+import { getSelectedProjectId } from "@/lib/projects";
 
 const BASE_ROLE_LABELS: Record<string, string> = {
   PRODUCT_OWNER: "Product Owner (Mentor)",
@@ -53,10 +54,11 @@ export type WorkspaceContext = {
 };
 
 export async function getWorkspaceContext(userId: string): Promise<WorkspaceContext | null> {
-  const membership = await prisma.projectMember.findFirst({
-    where: { userId },
+  const projectId = await getSelectedProjectId(userId);
+  if (!projectId) return null;
+  const membership = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId } },
     include: { project: { include: { holidays: true } } },
-    orderBy: { id: "asc" },
   });
   if (!membership) return null;
 

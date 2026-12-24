@@ -11,13 +11,11 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
+  const userCount = await prisma.user.count();
+  if (userCount === 0) redirect("/setup");
+
   const user = await getCurrentUser();
   if (user) redirect("/daily");
 
-  const users = await prisma.user.findMany({
-    select: { id: true, name: true, email: true, jobTitle: true },
-    orderBy: { createdAt: "asc" },
-  });
-
-  return <LoginForm users={users} demosEnabled={process.env.ALLOW_DEV_SWITCH !== "0"} />;
+  return <LoginForm />;
 }

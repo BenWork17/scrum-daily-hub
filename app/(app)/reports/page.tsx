@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getReportData } from "@/lib/domain/reports";
 import { getWorkspaceContext } from "@/lib/domain/workspace";
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
 export default async function ReportsPage() {
   const user = await requireUser();
   const context = await getWorkspaceContext(user.id);
-  if (!context) return null;
+  if (!context) redirect("/projects");
   const data = await getReportData(context.project.id, context.sprint.id, context.today);
 
   const totalCommit = data.commitment.completed + data.commitment.missed;

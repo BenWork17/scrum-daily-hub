@@ -49,7 +49,8 @@ export function cookieOptions() {
     httpOnly: true,
     sameSite: "lax" as const,
     path: "/",
-    secure: process.env.NODE_ENV === "production",
+    // Bật COOKIE_SECURE=1 khi chạy sau HTTPS; local/demo qua HTTP vẫn đăng nhập được.
+    secure: process.env.COOKIE_SECURE === "1",
     maxAge: SESSION_DAYS * 24 * 60 * 60,
   };
 }

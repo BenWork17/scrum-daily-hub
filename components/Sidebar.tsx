@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { LogoutButton } from "@/components/LogoutButton";
 
 type NavItem = { href: string; label: string; icon: ReactNode };
 
@@ -64,6 +65,16 @@ const navItems: NavItem[] = [
     label: "Báo cáo",
     icon: <path d="M5 20v-8M11 20V5M17 20v-5" />,
   },
+  {
+    href: "/projects",
+    label: "Dự án & Thành viên",
+    icon: (
+      <>
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+        <path d="M3 11h18" />
+      </>
+    ),
+  },
 ];
 
 function initialsOf(name: string): string {
@@ -74,56 +85,44 @@ function initialsOf(name: string): string {
 }
 
 type SidebarProps = {
-  userId: string;
   userName: string;
   roleLabel: string;
-  projectName: string;
+  projectId: string;
+  projects: { id: string; name: string }[];
   sprintName: string;
   sprintDay: number;
   sprintLength: number;
-  users: { id: string; name: string }[];
-  allowSwitch: boolean;
 };
 
 export function Sidebar({
-  userId,
   userName,
   roleLabel,
-  projectName,
+  projectId,
+  projects,
   sprintName,
   sprintDay,
   sprintLength,
-  users,
-  allowSwitch,
 }: SidebarProps) {
   const pathname = usePathname();
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function switchUser(nextUserId: string) {
-    if (!nextUserId || nextUserId === userId) return;
+  async function switchProject(nextProjectId: string) {
+    if (!nextProjectId || nextProjectId === projectId) return;
     setSwitching(true);
     setError(null);
     try {
-      const response = await fetch("/api/auth/switch", {
+      const response = await fetch("/api/projects/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: nextUserId }),
+        body: JSON.stringify({ projectId: nextProjectId }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Không đổi được người dùng");
+      if (!response.ok) throw new Error(data.error ?? "Không đổi được dự án.");
       window.location.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không đổi được người dùng");
+      setError(err instanceof Error ? err.message : "Không đổi được dự án.");
       setSwitching(false);
-    }
-  }
-
-  async function logout() {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      window.location.assign("/login");
     }
   }
 
@@ -144,7 +143,19 @@ export function Sidebar({
 
       <div className="project">
         <div className="project-top">
-          <span>{projectName}</span>
+          <select
+            className="project-select"
+            aria-label="Chọn dự án"
+            value={projectId}
+            disabled={switching}
+            onChange={(event) => void switchProject(event.target.value)}
+          >
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m6 9 6 6 6-6" />
           </svg>
@@ -153,6 +164,7 @@ export function Sidebar({
           <span className="dot" />
           {sprintName} · Ngày {sprintDay}/{sprintLength}
         </div>
+        {error && <p className="side-error">{error}</p>}
       </div>
 
       <nav className="nav" aria-label="Điều hướng chính">
@@ -188,31 +200,7 @@ export function Sidebar({
         </span>
       </div>
 
-      {allowSwitch && users.length > 0 && (
-        <div className="side-switch">
-          <label htmlFor="user-switch">Đổi người dùng (demo)</label>
-          <select
-            id="user-switch"
-            value={userId}
-            disabled={switching}
-            onChange={(event) => switchUser(event.target.value)}
-          >
-            {users.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name}
-              </option>
-            ))}
-          </select>
-          {error && <p className="side-error">{error}</p>}
-        </div>
-      )}
-
-      <button className="side-logout" type="button" onClick={logout}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
-        </svg>
-        Đăng xuất
-      </button>
+      <LogoutButton />
     </aside>
   );
 }

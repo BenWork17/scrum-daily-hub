@@ -1,0 +1,113 @@
+import { prisma } from "@/lib/prisma";
+import { DomainError } from "@/lib/domain/errors";
+import { canManageDaily, getMembership } from "@/lib/domain/rbac";
+import { currentWorkDate } from "@/lib/working-time";
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Leader/PO/SM giao việc Daily cho một thành viên (hoặc thành viên tự thêm cho mình).
+ * Cam kết được gắn vào Daily của ngày làm việc hiện tại và sprint đang chạy.
+ */
+export async function createCommitment(input: {
+  projectId: string;
+  actorId: string;
+  ownerId: string;
+  title?: string | null;
+  targetTime?: string | null;
+}) {
+  const project = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    include: { holidays: true },
+  });
+  if (!project) throw new DomainError("Không tìm thấy dự án", 404);
+
+  const actorMembership = await getMembership(input.actorId, input.projectId);
+  if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+
+  const owner = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId: input.projectId, userId: input.ownerId } },
+  });
+  if (!owner) throw new DomainError("Người được giao không thuộc dự án", 400);
+  if (owner.role === "PRODUCT_OWNER") {
+    throw new DomainError("Product Owner không có dòng Daily; hãy giao cho thành viên nhóm", 400);
+  }
+
+  const title = (input.title ?? "").trim();
+  if (!title) throw new DomainError("Cần nhập nội dung công việc", 400);
+  if (title.length > 200) throw new DomainError("Nội dung công việc tối đa 200 ký tự", 400);
+
+  const targetTime = (input.targetTime ?? "").trim();
+  if (targetTime && !TIME_RE.test(targetTime)) {
+    throw new DomainError("Giờ mục tiêu phải có dạng HH:mm", 400);
+  }
+
+  const holidays = new Set(project.holidays.map((h) => h.date));
+  const today = currentWorkDate(new Date(), holidays);
+
+  const sprint = await prisma.sprint.findFirst({
+    where: { projectId: input.projectId, status: "ACTIVE" },
+    orderBy: { startDate: "asc" },
+  });
+  if (!sprint) throw new DomainError("Chưa có sprint đang chạy", 400);
+
+  if (input.actorId !== input.ownerId) {
+    const allowed = await canManageDaily(input.actorId, input.projectId, sprint.id);
+    if (!allowed) {
+      throw new DomainError("Chỉ Leader, Product Owner hoặc Scrum Master được giao việc cho người khác", 403);
+    }
+  }
+
+  const session =
+    (await prisma.dailySession.findUnique({
+      where: { sprintId_date: { sprintId: sprint.id, date: today } },
+    })) ??
+    (await prisma.dailySession.create({ data: { sprintId: sprint.id, date: today } }));
+
+  const entry =
+    (await prisma.dailyEntry.findUnique({
+      where: { sessionId_memberId: { sessionId: session.id, memberId: input.ownerId } },
+    })) ??
+    (await prisma.dailyEntry.create({
+      data: { sessionId: session.id, memberId: input.ownerId },
+    }));
+
+  return prisma.dailyCommitment.create({
+    data: {
+      dailyEntryId: entry.id,
+      ownerId: input.ownerId,
+      workDate: today,
+      title,
+      targetTime: targetTime || null,
+      status: "PLANNED",
+    },
+  });
+}
+
+/** Xóa cam kết (dùng khi Leader giao nhầm), chặn xóa nếu cam kết đã sinh Issue. */
+export async function deleteCommitment(commitmentId: string, actorId: string) {
+  const commitment = await prisma.dailyCommitment.findUnique({
+    where: { id: commitmentId },
+    include: {
+      dailyEntry: { include: { session: { include: { sprint: true } } } },
+      generatedIssue: { select: { id: true } },
+    },
+  });
+  if (!commitment) throw new DomainError("Không tìm thấy cam kết", 404);
+
+  const projectId = commitment.dailyEntry.session.sprint.projectId;
+  const sprintId = commitment.dailyEntry.session.sprint.id;
+  const actorMembership = await getMembership(actorId, projectId);
+  if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+
+  const manager = await canManageDaily(actorId, projectId, sprintId);
+  if (actorId !== commitment.ownerId && !manager) {
+    throw new DomainError("Chỉ chủ cam kết hoặc Leader/PO/SM được xóa", 403);
+  }
+  if (commitment.generatedIssue) {
+    throw new DomainError("Cam kết đã sinh Issue quá hạn, không thể xóa", 409);
+  }
+
+  await prisma.dailyCommitment.delete({ where: { id: commitmentId } });
+  return { ok: true };
+}

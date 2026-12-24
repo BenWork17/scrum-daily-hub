@@ -41,6 +41,7 @@ export type DailyCommitment = {
   targetTime: string | null;
   status: string;
   canToggle: boolean;
+  canDelete: boolean;
 };
 
 export type DailyDoneItem = {
@@ -242,16 +243,19 @@ export async function getDailyBoardData(user: WorkspaceContext): Promise<DailyBo
         })),
     ];
 
-    const commitments: DailyCommitment[] = (entry?.commitments ?? []).map((commitment) => ({
-      id: commitment.id,
-      title: commitment.title,
-      code: commitment.ticket?.code ?? null,
-      targetTime: commitment.targetTime,
-      status: commitment.status,
-      canToggle:
-        (member.userId === user.userId || canManage) &&
-        (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
-    }));
+    const commitments: DailyCommitment[] = (entry?.commitments ?? []).map((commitment) => {
+      const canChange = member.userId === user.userId || canManage;
+      return {
+        id: commitment.id,
+        title: commitment.title,
+        code: commitment.ticket?.code ?? null,
+        targetTime: commitment.targetTime,
+        status: commitment.status,
+        canToggle:
+          canChange && (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
+        canDelete: canChange && commitment.status !== "MISSED_CARRIED_OVER",
+      };
+    });
 
     const risks: DailyRisk[] = (entry?.risks ?? []).map((risk) => ({
       id: risk.id,
