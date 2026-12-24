@@ -9,24 +9,22 @@ beforeEach(async () => {
 });
 
 describe("Tài khoản cá nhân", () => {
-  it("cập nhật tên/email/chức danh và chặn email trùng", async () => {
+  it("cập nhật tên/chức danh; không cho đổi email đăng nhập (tránh tạo tài khoản trùng)", async () => {
     const a = await prisma.user.create({
       data: { name: "A", email: "a@test.local", passwordHash: "x" },
     });
-    const b = await prisma.user.create({
-      data: { name: "B", email: "b@test.local", passwordHash: "x" },
-    });
 
-    const updated = await updateAccount(a.id, {
-      name: "A Mới",
-      email: "A-New@Test.local",
-      jobTitle: "Developer",
-    });
+    const updated = await updateAccount(a.id, { name: "A Mới", jobTitle: "Developer" });
     expect(updated.name).toBe("A Mới");
-    expect(updated.email).toBe("a-new@test.local");
+    expect(updated.email).toBe("a@test.local");
     expect(updated.jobTitle).toBe("Developer");
 
-    await expect(updateAccount(a.id, { email: b.email })).rejects.toMatchObject({ status: 409 });
+    await expect(updateAccount(a.id, { email: "other@test.local" })).rejects.toMatchObject({
+      status: 400,
+    });
+    const stored = await prisma.user.findUniqueOrThrow({ where: { id: a.id } });
+    expect(stored.email).toBe("a@test.local");
+    expect(await prisma.user.count({ where: { email: "other@test.local" } })).toBe(0);
   });
 
   it("đổi mật khẩu: chặn mật khẩu hiện tại sai; đổi thành công thì hủy phiên khác", async () => {

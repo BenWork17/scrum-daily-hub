@@ -138,8 +138,8 @@ function AddMemberForm({ projectId }: { projectId: string }) {
         </label>
       </div>
       <p className="form-hint" style={{ marginTop: 8 }}>
-        Email đã có tài khoản sẽ được thêm ngay. Email mới sẽ được tạo tài khoản — mật khẩu tạm hiển thị
-        sau khi thêm (hãy gửi cho người đó để đăng nhập).
+        Email đã có tài khoản (không phân biệt hoa/thường) sẽ được thêm ngay — không tạo tài khoản trùng.
+        Email mới sẽ được tạo tài khoản với mật khẩu tạm hiển thị sau khi thêm (hãy gửi cho người đó để đăng nhập).
       </p>
       {success && (
         <p className="form-success" style={{ marginTop: 8 }} role="status">
@@ -175,7 +175,34 @@ export function ProjectsView({
   const [busyAdvance, setBusyAdvance] = useState(false);
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const router = useRouter();
+
+  async function removeMember(member: MemberItem) {
+    if (!selected || removingId) return;
+    if (
+      !window.confirm(
+        `Xóa ${member.name} (${member.email}) khỏi dự án? Tài khoản vẫn được giữ (không tạo trùng khi thêm lại); dữ liệu lịch sử trong dự án vẫn còn.`,
+      )
+    ) {
+      return;
+    }
+    setRemovingId(member.id);
+    setResetMessage(null);
+    try {
+      const response = await fetch(`/api/projects/${selected.id}/members/${member.id}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Không xóa được thành viên.");
+      showToast(`Đã xóa ${member.name} khỏi dự án.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không xóa được thành viên.");
+    } finally {
+      setRemovingId(null);
+    }
+  }
 
   async function resetPassword(member: MemberItem) {
     if (!selected || resettingId) return;
@@ -360,8 +387,9 @@ export function ProjectsView({
             <span className="chip">{selected.canManageMembers ? "Bạn có thể thêm" : "Chỉ xem"}</span>
           </div>
           <p className="form-hint" style={{ padding: "0 14px 10px" }}>
-            Thành viên đăng nhập bằng email + mật khẩu tạm do Leader cấp. Khi thêm email mới, tài khoản
-            được tạo ngay; dùng “Cấp lại mật khẩu” nếu cần cấp lại.
+            Thành viên đăng nhập bằng email + mật khẩu tạm do Leader cấp. Email đăng nhập của mỗi tài
+            khoản là cố định. Leader/PO có thể “Cấp lại mật khẩu” hoặc xóa thành viên khỏi dự án
+            (tài khoản vẫn được giữ để thêm lại).
           </p>
           {resetMessage && (
             <p className="form-success" style={{ margin: "0 14px 10px" }} role="status">
@@ -389,6 +417,17 @@ export function ProjectsView({
                     onClick={() => void resetPassword(member)}
                   >
                     {resettingId === member.id ? "…" : "Cấp lại mật khẩu"}
+                  </button>
+                )}
+                {selected.canManageMembers && !member.isSelf && (
+                  <button
+                    className="btn ghost sm"
+                    type="button"
+                    disabled={removingId === member.id}
+                    title="Xóa thành viên khỏi dự án (tài khoản vẫn được giữ)"
+                    onClick={() => void removeMember(member)}
+                  >
+                    {removingId === member.id ? "…" : "Xóa khỏi dự án"}
                   </button>
                 )}
               </div>

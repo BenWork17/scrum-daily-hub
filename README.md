@@ -16,6 +16,7 @@ Giao diện bản gọn lấy cảm hứng từ [template Figma](https://www.fig
    - Email đã có tài khoản → được thêm vào dự án ngay.
    - Email mới → tạo tài khoản mới với **mật khẩu tạm** hiển thị sau khi thêm; gửi email + mật khẩu đó cho người đó để đăng nhập.
    - Thành viên đăng nhập tại `/login` bằng chính email đó. Nếu quên mật khẩu tạm, Leader/PO bấm **Cấp lại mật khẩu** trong danh sách thành viên để lấy mật khẩu mới.
+   - Khi thành viên rời nhóm, Leader/PO bấm **Xóa khỏi dự án**. Tài khoản vẫn được giữ (email không đổi) nên thêm lại sau không tạo tài khoản trùng; dữ liệu lịch sử trong dự án vẫn còn.
 4. Vào **Daily**: form **Giao việc hôm nay** (chọn thành viên, nội dung/ý tưởng cần hoàn thành, giờ mục tiêu) → việc xuất hiện ngay ở cột “Cam kết hôm nay” của người đó.
 5. Thành viên có thể tự **Check-in**, tick hoàn thành cam kết; Leader/PO/SM có thể check-in thay, giao việc thay, tick hoàn thành thay và xóa việc giao nhầm.
 6. Cuối sprint, tại **Dự án & Thành viên** Leader/PO có thể kết thúc sprint đang chạy để bắt đầu sprint kế tiếp. Mỗi ngày, Leader mở Daily để giao việc cho ngày làm việc hiện tại; cam kết chưa xong khi sang ngày làm việc mới sẽ tự chuyển thành Issue (khi mở Daily hoặc bấm “Chốt ngày”).
@@ -23,9 +24,9 @@ Giao diện bản gọn lấy cảm hứng từ [template Figma](https://www.fig
 ## Chức năng đã có
 
 - **Xác thực**: thiết lập tài khoản đầu tiên (`/setup`), đăng nhập/đăng xuất bằng session cookie, mật khẩu băm scrypt.
-- **Tài khoản cá nhân** (`/account`): mỗi người tự đổi tên hiển thị, email đăng nhập, chức danh và mật khẩu (đổi mật khẩu sẽ đăng xuất các thiết bị khác).
+- **Tài khoản cá nhân** (`/account`): mỗi người tự đổi tên hiển thị, chức danh và mật khẩu (đổi mật khẩu sẽ đăng xuất các thiết bị khác). **Email đăng nhập là cố định** theo tài khoản để tránh trùng email.
 - **Nhiều dự án**: tạo dự án mới (tự sinh sprint theo tuần), chọn/chuyển dự án ở sidebar hoặc trang Dự án; dữ liệu Daily/Board/Báo cáo luôn theo dự án đang chọn.
-- **Thành viên**: Leader/Product Owner thêm thành viên, tạo tài khoản mới với mật khẩu tạm, gán vai trò Leader / Developer / Product Owner; **cấp lại mật khẩu** khi thành viên quên (phiên cũ của thành viên bị hủy).
+- **Thành viên**: Leader/Product Owner thêm thành viên, tạo tài khoản mới với mật khẩu tạm, gán vai trò Leader / Developer / Product Owner; **cấp lại mật khẩu** khi thành viên quên (phiên cũ bị hủy); **xóa thành viên khỏi dự án** khi rời nhóm (tài khoản vẫn giữ, thêm lại không tạo trùng email).
 - **Daily**: bảng 5 cột theo thành viên; Leader/PO/SM **giao việc cho từng người mỗi ngày** (và xóa khi giao nhầm); check-in; tick hoàn thành; bổ sung nguyên nhân gốc cho Issue tự động; tự động rollover cam kết quá hạn (idempotent); đồng hồ 15 phút; lọc Issue/Risk; chuyển Rủi ro thành Vấn đề; nút **Chốt ngày**; Parking Lot.
 - **Sprint Board**: 4 cột, tiến độ AC, trạng thái PR và cảnh báo **PR quá 4h**.
 - **Rủi ro & Vấn đề**: 2 tab, khai báo Rủi ro hoặc Vấn đề, chuyển Risk → Issue, hiển thị nguồn gốc + SLA.
@@ -83,6 +84,7 @@ npm test
 | `POST /api/projects/switch` | Chọn dự án đang làm việc | thành viên dự án |
 | `POST /api/projects/[id]/members` | Thêm thành viên (tạo tài khoản nếu email mới) | Leader/PO của dự án |
 | `POST /api/projects/[id]/members/[userId]/password` | Cấp lại mật khẩu tạm cho thành viên | Leader/PO của dự án |
+| `DELETE /api/projects/[id]/members/[userId]` | Xóa thành viên khỏi dự án (giữ tài khoản) | Leader/PO của dự án |
 | `POST /api/projects/[id]/sprint/advance` | Kết thúc sprint đang chạy, bắt đầu sprint kế tiếp | Leader/PO/SM |
 | `POST /api/projects/[id]/rollover` | Chạy Rollover + đánh giá SLA (idempotent) | SM/Leader/PO |
 | `POST /api/commitments` | Leader/PO/SM **giao việc Daily** cho thành viên (hoặc tự thêm cho mình) | SM/Leader/PO hoặc chính chủ |
@@ -102,14 +104,15 @@ npm test
 
 ## Kiểm thử
 
-`npm test` chạy **22 test Vitest**:
+`npm test` chạy **24 test Vitest**:
 
 - `tests/working-time.test.ts`: giờ làm việc qua nghỉ trưa, cuối tuần, ngày lễ; lùi giờ làm việc.
 - `tests/domain.test.ts`: rollover tạo đúng 1 Issue và idempotent; Risk → Issue (kể cả chặn chuyển lần 2); RBAC 403 khi Developer thêm ticket vào sprint ACTIVE; chặn ticket 8 điểm vào sprint; DONE gate theo AC + PR.
 - `tests/setup.test.ts`: tạo dự án sinh sprint đúng (không sinh dữ liệu mẫu); thêm thành viên mới có mật khẩu tạm; Leader giao việc Daily / Developer bị 403 khi giao cho người khác / tự thêm cho mình; xóa cam kết.
 - `tests/flow.test.ts`: chuyển sprint; check-in Daily (tự check-in, chặn Developer check-in thay, Leader check-in thay).
 - `tests/password.test.ts`: Leader cấp lại mật khẩu tạm, mật khẩu cũ hết hiệu lực, phiên cũ bị hủy; Developer nhận 403.
-- `tests/account.test.ts`: tự cập nhật thông tin cá nhân, chặn email trùng; tự đổi mật khẩu (chặn mật khẩu hiện tại sai, hủy phiên khác, giữ phiên hiện tại).
+- `tests/account.test.ts`: tự cập nhật tên/chức danh; chặn đổi email đăng nhập (email cố định); tự đổi mật khẩu (chặn mật khẩu hiện tại sai, hủy phiên khác, giữ phiên hiện tại).
+- `tests/members.test.ts`: Leader xóa thành viên khỏi dự án (giữ tài khoản, xóa phân công vai trò sprint); Developer bị 403; không tự xóa mình; thêm lại bằng email khác hoa/thường không tạo tài khoản trùng.
 
 ## Cấu trúc thư mục
 
@@ -127,7 +130,7 @@ requirements_spec.md, implementation_plan.md
 ## Giới hạn đã biết (làm tiếp)
 
 - Chưa có kéo–thả Kanban; chưa có UI cập nhật trạng thái ticket / tick AC / cập nhật PR (đã có API `PATCH /api/tickets/[id]` và quy tắc chặn DONE ở tầng domain).
-- Chưa có màn sửa thông tin dự án, xóa thành viên, đổi vai trò thành viên; chưa đặt lịch nghỉ lễ qua UI (rollover đã đọc bảng `Holiday`).
+- Chưa có màn sửa thông tin dự án, đổi vai trò thành viên, xóa hẳn tài khoản; chưa đặt lịch nghỉ lễ qua UI (rollover đã đọc bảng `Holiday`). Email đăng nhập của tài khoản được cố định, không tự đổi được.
 - Chưa có UI thêm Parking Lot, tạo/sửa cam kết ngoài tick hoàn thành; cam kết Leader giao hiện chỉ áp dụng cho ngày làm việc hiện tại (mỗi ngày Leader mở Daily để giao tiếp).
 - Chưa có UI cấu hình luân phiên Scrum Master / Quality Owner theo sprint (dữ liệu đã hỗ trợ; có thể bổ sung sau). Khi chưa gán SM/QA, quyền điều hành nằm ở Leader/PO.
 - Demo chưa có ghi chú Mentor / tạo ticket từ góp ý; báo cáo chưa có burndown, velocity nhiều sprint, CSV.

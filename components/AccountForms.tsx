@@ -13,7 +13,6 @@ export function AccountForms({
   const router = useRouter();
 
   const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
   const [jobTitle, setJobTitle] = useState(user.jobTitle ?? "");
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
@@ -39,7 +38,7 @@ export function AccountForms({
       const response = await fetch("/api/account", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, jobTitle }),
+        body: JSON.stringify({ name, jobTitle }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -48,7 +47,6 @@ export function AccountForms({
       if (!response.ok) throw new Error(data.error ?? "Không lưu được thông tin.");
       if (data.user) {
         setName(data.user.name);
-        setEmail(data.user.email);
         setJobTitle(data.user.jobTitle ?? "");
       }
       setProfileSuccess("Đã lưu thông tin cá nhân.");
@@ -112,13 +110,8 @@ export function AccountForms({
               <input value={name} onChange={(event) => setName(event.target.value)} required />
             </label>
             <label className="field">
-              <span>Email (dùng để đăng nhập)</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
+              <span>Email (dùng để đăng nhập — cố định)</span>
+              <input type="email" value={user.email} readOnly disabled />
             </label>
             <label className="field">
               <span>Chức danh (tuỳ chọn)</span>
@@ -139,7 +132,7 @@ export function AccountForms({
               </p>
             )}
             <div className="form-foot">
-              <span className="hint">Đổi email xong, lần đăng nhập sau hãy dùng email mới.</span>
+              <span className="hint">Email đăng nhập được cố định theo tài khoản để tránh tạo trùng.</span>
               <button className="btn primary" type="submit" disabled={savingProfile}>
                 {savingProfile ? "Đang lưu…" : "Lưu thông tin"}
               </button>

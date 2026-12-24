@@ -93,6 +93,47 @@ export async function addProjectMember(input: {
 }
 
 /**
+ * Leader/PO xóa thành viên khỏi dự án. Tài khoản được giữ nguyên (không tạo trùng email
+ * nếu thêm lại sau); dữ liệu lịch sử trong dự án vẫn còn, chỉ hủy phân công vai trò sprint của dự án này.
+ */
+export async function removeProjectMember(input: {
+  projectId: string;
+  actorId: string;
+  memberId: string;
+}) {
+  const actorMembership = await getMembership(input.actorId, input.projectId);
+  if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+  if (actorMembership.role !== "LEADER" && actorMembership.role !== "PRODUCT_OWNER") {
+    throw new DomainError("Chỉ Leader hoặc Product Owner được xóa thành viên", 403);
+  }
+  if (input.actorId === input.memberId) {
+    throw new DomainError("Bạn không thể tự xóa mình khỏi dự án; hãy nhờ Leader/PO khác", 400);
+  }
+
+  const target = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId: input.projectId, userId: input.memberId } },
+  });
+  if (!target) throw new DomainError("Thành viên không thuộc dự án này", 404);
+
+  const sprints = await prisma.sprint.findMany({
+    where: { projectId: input.projectId },
+    select: { id: true },
+  });
+  const sprintIds = sprints.map((sprint) => sprint.id);
+
+  await prisma.$transaction(async (tx) => {
+    if (sprintIds.length > 0) {
+      await tx.sprintRoleAssignment.deleteMany({
+        where: { userId: input.memberId, sprintId: { in: sprintIds } },
+      });
+    }
+    await tx.projectMember.delete({ where: { id: target.id } });
+  });
+
+  return { removedUserId: target.userId };
+}
+
+/**
  * Leader/PO cấp lại mật khẩu tạm cho một thành viên của dự án.
  * Các phiên đăng nhập cũ của thành viên đó bị hủy (trừ phiên hiện tại nếu tự cấp lại cho mình).
  */

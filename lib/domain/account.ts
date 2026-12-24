@@ -12,7 +12,7 @@ export async function updateAccount(
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new DomainError("Không tìm thấy tài khoản", 404);
 
-  const data: { name?: string; email?: string; jobTitle?: string | null } = {};
+  const data: { name?: string; jobTitle?: string | null } = {};
 
   if (input.name !== undefined && input.name !== null) {
     const name = input.name.trim();
@@ -21,12 +21,13 @@ export async function updateAccount(
     data.name = name;
   }
 
+  // Email đăng nhập là định danh cố định của tài khoản — không cho đổi để tránh trùng tài khoản.
   if (input.email !== undefined && input.email !== null) {
     const email = input.email.trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw new DomainError("Email không hợp lệ", 400);
-    const other = await prisma.user.findFirst({ where: { email, NOT: { id: userId } } });
-    if (other) throw new DomainError("Email này đã được tài khoản khác sử dụng", 409);
-    data.email = email;
+    if (email !== user.email) {
+      throw new DomainError("Email đăng nhập được cố định, không thể thay đổi", 400);
+    }
   }
 
   if (input.jobTitle !== undefined) {
