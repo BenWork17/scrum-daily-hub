@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "prisma generate",
+    "postinstall": "node scripts/prepare-prisma.mjs && prisma generate",
     "db:push": "prisma db push",
     "db:reset": "prisma db push --force-reset",
     "test": "vitest run"
