@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LogoutButton } from "@/components/LogoutButton";
 import { Sidebar } from "@/components/Sidebar";
 import { Toaster } from "@/components/Toaster";
@@ -26,6 +27,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               Scrum Hub
             </span>
             <span className="np-user">
+              <Link className="np-account" href="/account">
+                Tài khoản
+              </Link>
               {user.name}
               <LogoutButton className="btn ghost sm" />
             </span>

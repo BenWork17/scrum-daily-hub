@@ -91,3 +91,51 @@ export async function addProjectMember(input: {
     temporaryPassword,
   };
 }
+
+/**
+ * Leader/PO cấp lại mật khẩu tạm cho một thành viên của dự án.
+ * Các phiên đăng nhập cũ của thành viên đó bị hủy (trừ phiên hiện tại nếu tự cấp lại cho mình).
+ */
+export async function resetMemberPassword(input: {
+  projectId: string;
+  actorId: string;
+  memberId: string;
+  keepSessionId?: string | null;
+}) {
+  const actorMembership = await getMembership(input.actorId, input.projectId);
+  if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+  if (actorMembership.role !== "LEADER" && actorMembership.role !== "PRODUCT_OWNER") {
+    throw new DomainError("Chỉ Leader hoặc Product Owner được cấp lại mật khẩu", 403);
+  }
+
+  const membership = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId: input.projectId, userId: input.memberId } },
+    include: { user: true },
+  });
+  if (!membership) {
+    throw new DomainError("Thành viên không thuộc dự án này", 404);
+  }
+
+  const temporaryPassword = randomBytes(6).toString("base64url");
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: input.memberId },
+      data: { passwordHash: hashPassword(temporaryPassword) },
+    });
+    await tx.appSession.deleteMany({
+      where: {
+        userId: input.memberId,
+        ...(input.keepSessionId ? { id: { not: input.keepSessionId } } : {}),
+      },
+    });
+  });
+
+  return {
+    user: {
+      id: membership.user.id,
+      name: membership.user.name,
+      email: membership.user.email,
+    },
+    temporaryPassword,
+  };
+}

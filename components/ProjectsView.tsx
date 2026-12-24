@@ -173,7 +173,34 @@ export function ProjectsView({
   const [createOpen, setCreateOpen] = useState(false);
   const [busyProject, setBusyProject] = useState<string | null>(null);
   const [busyAdvance, setBusyAdvance] = useState(false);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
   const router = useRouter();
+
+  async function resetPassword(member: MemberItem) {
+    if (!selected || resettingId) return;
+    if (!window.confirm(`Cấp lại mật khẩu cho ${member.name} (${member.email})?`)) return;
+    setResettingId(member.id);
+    setResetMessage(null);
+    try {
+      const response = await fetch(`/api/projects/${selected.id}/members/${member.id}/password`, {
+        method: "POST",
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        temporaryPassword?: string;
+      };
+      if (!response.ok) throw new Error(data.error ?? "Không cấp lại được mật khẩu.");
+      setResetMessage(
+        `Mật khẩu tạm mới của ${member.name} (${member.email}): ${data.temporaryPassword}`,
+      );
+      showToast("Đã cấp lại mật khẩu.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không cấp lại được mật khẩu.");
+    } finally {
+      setResettingId(null);
+    }
+  }
 
   async function advance() {
     if (!selected?.activeSprint || !selected.nextSprintName || busyAdvance) return;
@@ -332,6 +359,15 @@ export function ProjectsView({
             <h2>Thành viên ({selected.members.length})</h2>
             <span className="chip">{selected.canManageMembers ? "Bạn có thể thêm" : "Chỉ xem"}</span>
           </div>
+          <p className="form-hint" style={{ padding: "0 14px 10px" }}>
+            Thành viên đăng nhập bằng email + mật khẩu tạm do Leader cấp. Khi thêm email mới, tài khoản
+            được tạo ngay; dùng “Cấp lại mật khẩu” nếu cần cấp lại.
+          </p>
+          {resetMessage && (
+            <p className="form-success" style={{ margin: "0 14px 10px" }} role="status">
+              {resetMessage}
+            </p>
+          )}
           <div className="member-list">
             {selected.members.map((member) => (
               <div className="member-item" key={member.id}>
@@ -345,6 +381,16 @@ export function ProjectsView({
                   <span className="member-mail">{member.email}</span>
                 </span>
                 <span className="member-role">{rolePill(member.role)}</span>
+                {selected.canManageMembers && (
+                  <button
+                    className="btn ghost sm"
+                    type="button"
+                    disabled={resettingId === member.id}
+                    onClick={() => void resetPassword(member)}
+                  >
+                    {resettingId === member.id ? "…" : "Cấp lại mật khẩu"}
+                  </button>
+                )}
               </div>
             ))}
           </div>
