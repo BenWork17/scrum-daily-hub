@@ -2,19 +2,22 @@ import { prisma } from "@/lib/prisma";
 import { DomainError } from "@/lib/domain/errors";
 import { canManageDaily, canManageSprintScope, getMembership } from "@/lib/domain/rbac";
 import { nextTicketCode } from "@/lib/domain/tickets";
-import { currentWorkDate } from "@/lib/working-time";
+import { currentWorkDate, formatDate, parseDate } from "@/lib/working-time";
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Leader/PO/SM giao việc Daily cho một thành viên (hoặc thành viên tự thêm cho mình).
- * Có thể gắn với Ticket sẵn có trong Sprint hoặc tạo luôn 1 Task trên Sprint Board.
+ * Hỗ trợ việc nhiều ngày qua `dueDate` (>= ngày giao). Khi giao cho người khác, trạng thái
+ * nhận việc là `PENDING_ACCEPT` để Dev xác nhận hoặc báo rủi ro xin thêm thời gian.
  */
 export async function createCommitment(input: {
   projectId: string;
   actorId: string;
   ownerId: string;
   title?: string | null;
+  dueDate?: string | null;
   targetTime?: string | null;
   ticketId?: string | null;
   createBoardTask?: boolean;
@@ -47,6 +50,18 @@ export async function createCommitment(input: {
 
   const holidays = new Set(project.holidays.map((h) => h.date));
   const today = currentWorkDate(new Date(), holidays);
+
+  const dueDateRaw = (input.dueDate ?? "").trim();
+  let effectiveDueDate = today;
+  if (dueDateRaw) {
+    if (!DATE_RE.test(dueDateRaw) || formatDate(parseDate(dueDateRaw)) !== dueDateRaw) {
+      throw new DomainError("Ngày hạn hoàn thành không hợp lệ (YYYY-MM-DD)", 400);
+    }
+    if (dueDateRaw < today) {
+      throw new DomainError("Hạn hoàn thành không được trước ngày hôm nay", 400);
+    }
+    effectiveDueDate = dueDateRaw;
+  }
 
   const sprint = await prisma.sprint.findFirst({
     where: { projectId: input.projectId, status: "ACTIVE" },
@@ -85,7 +100,7 @@ export async function createCommitment(input: {
         points: 1,
         assigneeId: input.ownerId,
         requiresPr: false,
-        targetDueDate: today,
+        targetDueDate: effectiveDueDate,
       },
       select: { id: true },
     });
@@ -104,15 +119,20 @@ export async function createCommitment(input: {
     create: { sessionId: session.id, memberId: input.ownerId },
   });
 
+  const isSelfAssigned = input.actorId === input.ownerId;
+
   return prisma.dailyCommitment.create({
     data: {
       dailyEntryId: entry.id,
       ticketId: linkedTicketId,
       ownerId: input.ownerId,
       workDate: today,
+      dueDate: effectiveDueDate,
       title,
       targetTime: targetTime || null,
       status: "PLANNED",
+      acceptanceStatus: isSelfAssigned ? "ACCEPTED" : "PENDING_ACCEPT",
+      acceptedAt: isSelfAssigned ? new Date() : null,
     },
   });
 }

@@ -363,6 +363,7 @@ export async function importExcelWorkbook(input: {
       ownerId: string;
       ownerName: string;
       title: string;
+      dueDate: string | null;
       targetTime: string | null;
       ticketId: string | null;
       createBoardTask: boolean;
@@ -372,7 +373,7 @@ export async function importExcelWorkbook(input: {
 
     for (let r = 2; r <= maxRow; r++) {
       const row = sheet.getRow(r);
-      if (isRowEmpty(row, 5)) continue;
+      if (isRowEmpty(row, 6)) continue;
 
       const memberRaw = cellToString(row.getCell(1));
       const title = cellToString(row.getCell(2));
@@ -384,6 +385,7 @@ export async function importExcelWorkbook(input: {
       const timeParsed = parseTimeCell(row.getCell(3));
       const ticketCodeRaw = cellToString(row.getCell(4)).toUpperCase();
       const syncBoard = parseYesNo(cellToString(row.getCell(5)));
+      const dueParsed = parseDateCell(row.getCell(6));
 
       const errors: string[] = [];
       if (!title) errors.push("Thiếu Nội dung công việc");
@@ -409,6 +411,10 @@ export async function importExcelWorkbook(input: {
         errors.push("Chỉ Leader, PO hoặc Scrum Master được giao việc cho người khác");
       }
       if (timeParsed.error) errors.push(timeParsed.error);
+      if (dueParsed.error) errors.push(dueParsed.error);
+      if (dueParsed.value && dueParsed.value < today) {
+        errors.push("Hạn hoàn thành không được trước ngày hôm nay");
+      }
 
       let ticketId: string | null = null;
       if (ticketCodeRaw) {
@@ -437,6 +443,7 @@ export async function importExcelWorkbook(input: {
           status: "valid",
           summary: `${ownerName} — ${title}`,
           detail: [
+            dueParsed.value && dueParsed.value > today ? `Hạn ${dueParsed.value}` : null,
             timeParsed.value ? `Mục tiêu ${timeParsed.value}` : null,
             ticketCodeRaw ? `Gắn ${ticketCodeRaw}` : null,
             createBoardTask ? "+ Tạo Task Board" : null,
@@ -448,6 +455,7 @@ export async function importExcelWorkbook(input: {
           ownerId,
           ownerName,
           title,
+          dueDate: dueParsed.value,
           targetTime: timeParsed.value,
           ticketId,
           createBoardTask,
@@ -462,6 +470,7 @@ export async function importExcelWorkbook(input: {
           actorId: input.actorId,
           ownerId: item.ownerId,
           title: item.title,
+          dueDate: item.dueDate,
           targetTime: item.targetTime,
           ticketId: item.ticketId,
           createBoardTask: item.createBoardTask,

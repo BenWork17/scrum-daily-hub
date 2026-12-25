@@ -9,14 +9,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!user) return unauthorized();
     const { id } = await params;
     const body = await readJson<{
+      action?: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
       status?: string | null;
       title?: string | null;
+      dueDate?: string | null;
       targetTime?: string | null;
     }>(request);
 
     const commitment = await updateCommitment(id, user.id, {
+      action: body.action,
       status: body.status,
       title: body.title,
+      dueDate: body.dueDate,
       targetTime: body.targetTime,
     });
     return NextResponse.json({ ok: true, commitmentId: commitment.id });

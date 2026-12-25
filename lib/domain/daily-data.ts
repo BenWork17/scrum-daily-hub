@@ -11,6 +11,7 @@ import {
   currentWorkDate,
   dateLabelVi,
   minutesToLabel,
+  nextWorkingDay,
   previousWorkingDay,
   scheduleOf,
   workingMinutesBetween,
@@ -52,8 +53,17 @@ export type DailyCommitment = {
   ticketId: string | null;
   title: string;
   code: string | null;
+  workDate: string;
+  dueDate: string;
+  isMultiDay: boolean;
+  suggestedExtensionDate: string;
   targetTime: string | null;
   status: string;
+  acceptanceStatus: "PENDING_ACCEPT" | "ACCEPTED" | "NEGOTIATING";
+  requestedDueDate: string | null;
+  negotiationNote: string | null;
+  canAccept: boolean;
+  canReviewExtension: boolean;
   canToggle: boolean;
   canDelete: boolean;
 };
@@ -214,6 +224,7 @@ export async function getDailyBoardData(
   const previousDay = previousWorkingDay(targetDate, holidays);
   const [
     entries,
+    multiDayCommitments,
     roleRows,
     doneTickets,
     openSprintTickets,
@@ -237,6 +248,20 @@ export async function getDailyBoardData(
           },
         })
       : Promise.resolve([]),
+    prisma.dailyCommitment.findMany({
+      where: {
+        ownerId: { in: memberIds },
+        workDate: { lt: targetDate },
+        status: "PLANNED",
+        dailyEntry: { session: { sprint: { projectId: project.id } } },
+        OR: [
+          { dueDate: { gte: targetDate } },
+          { acceptanceStatus: "NEGOTIATING" },
+        ],
+      },
+      include: { ticket: true },
+      orderBy: { createdAt: "asc" },
+    }),
     prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
     prisma.ticket.findMany({
       where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
@@ -263,10 +288,10 @@ export async function getDailyBoardData(
       : Promise.resolve([]),
     prisma.dailyCommitment.findMany({
       where: {
-        workDate: previousDay,
         status: "COMPLETED",
         ownerId: { in: memberIds },
         dailyEntry: { session: { sprint: { projectId: project.id } } },
+        OR: [{ workDate: previousDay }, { dueDate: previousDay }],
       },
       include: { ticket: true },
       orderBy: { createdAt: "asc" },
@@ -338,15 +363,45 @@ export async function getDailyBoardData(
         })),
     ];
 
-    const commitments: DailyCommitment[] = (entry?.commitments ?? []).map((commitment) => {
+    const dayCommitments = entry?.commitments ?? [];
+    const seenIds = new Set(dayCommitments.map((c) => c.id));
+    const carriedActive = multiDayCommitments.filter(
+      (c) => c.ownerId === member.userId && !seenIds.has(c.id),
+    );
+    const mergedCommitments = [...carriedActive, ...dayCommitments];
+
+    const commitments: DailyCommitment[] = mergedCommitments.map((commitment) => {
       const canChange = isToday && (member.userId === user.userId || canManage);
+      const resolvedDue = commitment.dueDate ?? commitment.workDate;
+      const acceptanceStatus =
+        commitment.acceptanceStatus === "PENDING_ACCEPT" ||
+        commitment.acceptanceStatus === "NEGOTIATING"
+          ? commitment.acceptanceStatus
+          : "ACCEPTED";
       return {
         id: commitment.id,
         ticketId: commitment.ticketId,
         title: commitment.title,
         code: commitment.ticket?.code ?? null,
+        workDate: commitment.workDate,
+        dueDate: resolvedDue,
+        isMultiDay: resolvedDue > commitment.workDate,
+        suggestedExtensionDate: nextWorkingDay(resolvedDue, holidays),
         targetTime: commitment.targetTime,
         status: commitment.status,
+        acceptanceStatus,
+        requestedDueDate: commitment.requestedDueDate,
+        negotiationNote: commitment.negotiationNote,
+        canAccept:
+          isToday &&
+          commitment.status === "PLANNED" &&
+          acceptanceStatus === "PENDING_ACCEPT" &&
+          member.userId === user.userId,
+        canReviewExtension:
+          isToday &&
+          commitment.status === "PLANNED" &&
+          acceptanceStatus === "NEGOTIATING" &&
+          canManage,
         canToggle:
           canChange && (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
         canDelete: canChange && commitment.status !== "MISSED_CARRIED_OVER",

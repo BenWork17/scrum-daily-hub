@@ -12,6 +12,7 @@ export async function POST(request: Request) {
       ownerId?: string | null;
       ticketId?: string | null;
       commitmentId?: string | null;
+      requestedDueDate?: string | null;
       title?: string | null;
       mitigationPlan?: string | null;
       probability?: string | null;
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       ownerId: body.ownerId,
       ticketId: body.ticketId ?? null,
       commitmentId: body.commitmentId ?? null,
+      requestedDueDate: body.requestedDueDate ?? null,
       title: body.title,
       mitigationPlan: body.mitigationPlan,
       probability: body.probability,

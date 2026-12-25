@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { canManageDaily, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
+import { formatDate, nextWorkingDay, parseDate } from "@/lib/working-time";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const SEVERITIES = ["MINOR", "MAJOR", "BLOCKER"] as const;
 const MANUAL_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
@@ -213,19 +216,40 @@ export async function updateIssue(
   return updated;
 }
 
-/** Cam kết trong ngày: chỉ owner hoặc SM/Leader/PO được đánh dấu hoàn thành. */
+/**
+ * Cập nhật cam kết:
+ * - action="ACCEPT": Dev xác nhận nhận việc Lead giao (PENDING_ACCEPT -> ACCEPTED).
+ * - action="APPROVE_EXTENSION": Lead/PO/SM duyệt gia hạn theo ngày Dev xin (hoặc ngày Lead chốt) & đồng bộ Ticket.targetDueDate.
+ * - action="REJECT_EXTENSION": Lead/PO/SM giữ hạn cũ (hoặc đặt hạn mới) và gửi lại cho Dev xác nhận.
+ * - status/title/targetTime/dueDate: cập nhật thông thường.
+ */
 export async function updateCommitment(
   commitmentId: string,
   actorId: string,
-  input: { status?: string | null; title?: string | null; targetTime?: string | null },
+  input: {
+    action?: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
+    status?: string | null;
+    title?: string | null;
+    dueDate?: string | null;
+    targetTime?: string | null;
+  },
 ) {
   const commitment = await prisma.dailyCommitment.findUnique({
     where: { id: commitmentId },
-    include: { dailyEntry: { include: { session: { include: { sprint: true } } } } },
+    include: {
+      dailyEntry: {
+        include: {
+          session: {
+            include: { sprint: { include: { project: { include: { holidays: true } } } } },
+          },
+        },
+      },
+    },
   });
   if (!commitment) throw new DomainError("Không tìm thấy cam kết", 404);
 
-  const projectId = commitment.dailyEntry.session.sprint.projectId;
+  const project = commitment.dailyEntry.session.sprint.project;
+  const projectId = project.id;
   const sprintId = commitment.dailyEntry.session.sprint.id;
   await assertProjectMember(actorId, projectId);
 
@@ -235,6 +259,87 @@ export async function updateCommitment(
   }
   if (commitment.status === "MISSED_CARRIED_OVER") {
     throw new DomainError("Cam kết đã quá hạn và chuyển thành vấn đề, không thể đổi trạng thái", 409);
+  }
+
+  const validateDueDate = (raw?: string | null): string | null => {
+    const val = (raw ?? "").trim();
+    if (!val) return null;
+    if (!DATE_RE.test(val) || formatDate(parseDate(val)) !== val) {
+      throw new DomainError("Hạn hoàn thành không hợp lệ (YYYY-MM-DD)", 400);
+    }
+    if (val < commitment.workDate) {
+      throw new DomainError("Hạn hoàn thành không được trước ngày giao việc", 400);
+    }
+    return val;
+  };
+
+  if (input.action === "ACCEPT") {
+    if (actorId !== commitment.ownerId) {
+      throw new DomainError("Chỉ người được giao việc mới được bấm xác nhận nhận việc", 403);
+    }
+    return prisma.dailyCommitment.update({
+      where: { id: commitmentId },
+      data: {
+        acceptanceStatus: "ACCEPTED",
+        acceptedAt: new Date(),
+        requestedDueDate: null,
+        negotiationNote: null,
+      },
+    });
+  }
+
+  if (input.action === "APPROVE_EXTENSION") {
+    if (!manager) {
+      throw new DomainError("Chỉ Leader, Product Owner hoặc Scrum Master được duyệt gia hạn", 403);
+    }
+    const holidays = new Set(project.holidays.map((h) => h.date));
+    const currentDue = commitment.dueDate ?? commitment.workDate;
+    const nextDue =
+      validateDueDate(input.dueDate) ??
+      commitment.requestedDueDate ??
+      nextWorkingDay(currentDue, holidays);
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.dailyCommitment.update({
+        where: { id: commitmentId },
+        data: {
+          dueDate: nextDue,
+          acceptanceStatus: "ACCEPTED",
+          acceptedAt: commitment.acceptedAt ?? new Date(),
+          requestedDueDate: null,
+          negotiationNote: null,
+        },
+      });
+      if (commitment.ticketId) {
+        const linkedTicket = await tx.ticket.findUnique({
+          where: { id: commitment.ticketId },
+          select: { id: true, targetDueDate: true },
+        });
+        if (linkedTicket && (!linkedTicket.targetDueDate || linkedTicket.targetDueDate < nextDue)) {
+          await tx.ticket.update({
+            where: { id: linkedTicket.id },
+            data: { targetDueDate: nextDue },
+          });
+        }
+      }
+      return updated;
+    });
+  }
+
+  if (input.action === "REJECT_EXTENSION") {
+    if (!manager) {
+      throw new DomainError("Chỉ Leader, Product Owner hoặc Scrum Master được chốt lại hạn", 403);
+    }
+    const customDue = validateDueDate(input.dueDate);
+    return prisma.dailyCommitment.update({
+      where: { id: commitmentId },
+      data: {
+        ...(customDue ? { dueDate: customDue } : {}),
+        acceptanceStatus: "PENDING_ACCEPT",
+        requestedDueDate: null,
+        negotiationNote: null,
+      },
+    });
   }
 
   const data: Record<string, unknown> = {};
@@ -247,11 +352,23 @@ export async function updateCommitment(
     }
     data.status = input.status;
     data.completedAt = input.status === "COMPLETED" ? new Date() : null;
+    if (input.status === "COMPLETED") {
+      data.acceptanceStatus = "ACCEPTED";
+      data.acceptedAt = commitment.acceptedAt ?? new Date();
+      data.requestedDueDate = null;
+      data.negotiationNote = null;
+    }
   }
   if (input.title !== undefined) {
     const value = (input.title ?? "").trim();
     if (!value) throw new DomainError("Nội dung cam kết không được rỗng", 400);
     data.title = value;
+  }
+  if (input.dueDate !== undefined) {
+    if (!manager) {
+      throw new DomainError("Chỉ Leader/PO/SM được sửa hạn hoàn thành trực tiếp", 403);
+    }
+    data.dueDate = validateDueDate(input.dueDate) ?? commitment.workDate;
   }
   if (input.targetTime !== undefined) data.targetTime = input.targetTime?.trim() || null;
 

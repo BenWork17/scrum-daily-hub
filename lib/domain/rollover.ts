@@ -71,9 +71,15 @@ export async function runDayRollover(
       });
 
       const overdueCommitments = candidateCommitments.filter((commitment) => {
-        if (commitment.workDate < today) return true;
+        const effectiveDue = commitment.dueDate ?? commitment.workDate;
+        // Nếu Dev đang xin gia hạn (NEGOTIATING) và vẫn trong hạn đề xuất thì chưa tự động phạt quá hạn
+        if (commitment.acceptanceStatus === "NEGOTIATING") {
+          const graceDate = commitment.requestedDueDate ?? effectiveDue;
+          return graceDate < today;
+        }
+        if (effectiveDue < today) return true;
         if (
-          commitment.workDate === today &&
+          effectiveDue === today &&
           commitment.targetTime &&
           localNow.dateStr === today &&
           localNow.minutes > toMinutes(commitment.targetTime)
@@ -84,6 +90,7 @@ export async function runDayRollover(
       });
 
       for (const commitment of overdueCommitments) {
+        const effectiveDue = commitment.dueDate ?? commitment.workDate;
         await tx.dailyCommitment.update({
           where: { id: commitment.id },
           data: { status: "MISSED_CARRIED_OVER" },
@@ -93,7 +100,7 @@ export async function runDayRollover(
         });
         if (existingIssue) continue;
 
-        const isSameDayTimeMissed = commitment.workDate === today && Boolean(commitment.targetTime);
+        const isSameDayTimeMissed = effectiveDue === today && Boolean(commitment.targetTime);
         const sprintId = activeSprint?.id ?? commitment.dailyEntry.session.sprintId;
         const issue = await tx.issue.create({
           data: {
@@ -108,7 +115,7 @@ export async function runDayRollover(
             status: "OPEN",
             title: isSameDayTimeMissed
               ? `[Quá hạn ${commitment.targetTime} hôm nay] ${commitment.title}`
-              : `[Quá hạn từ ${commitment.workDate}] ${commitment.title}`,
+              : `[Quá hạn từ ${effectiveDue}] ${commitment.title}`,
             occurredAt: now,
           },
         });
@@ -117,8 +124,8 @@ export async function runDayRollover(
             issueId: issue.id,
             eventType: "AUTO_CREATED_OVERDUE",
             note: isSameDayTimeMissed
-              ? `Cam kết đến hạn lúc ${commitment.targetTime} (${commitment.workDate}) nhưng đã quá ${pad2(Math.floor(localNow.minutes / 60))}:${pad2(localNow.minutes % 60)} chưa hoàn thành. Tự động chuyển thành Issue.`
-              : `Cam kết ngày ${commitment.workDate} chưa hoàn thành khi bước sang ngày ${today}. Tự động chuyển thành Issue.`,
+              ? `Cam kết đến hạn lúc ${commitment.targetTime} (${effectiveDue}) nhưng đã quá ${pad2(Math.floor(localNow.minutes / 60))}:${pad2(localNow.minutes % 60)} chưa hoàn thành. Tự động chuyển thành Issue.`
+              : `Cam kết có hạn ${effectiveDue} chưa hoàn thành khi bước sang ngày ${today}. Tự động chuyển thành Issue.`,
           },
         });
         createdIssues++;

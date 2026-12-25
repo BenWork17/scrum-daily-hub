@@ -17,6 +17,8 @@ export function ReportDialog({
   defaultOwnerId,
   defaultTicketId,
   defaultCommitmentId,
+  currentDueDate,
+  defaultRequestedDueDate,
   contextLabel,
   onClose,
 }: {
@@ -29,6 +31,8 @@ export function ReportDialog({
   defaultOwnerId?: string | null;
   defaultTicketId?: string | null;
   defaultCommitmentId?: string | null;
+  currentDueDate?: string | null;
+  defaultRequestedDueDate?: string | null;
   contextLabel?: string | null;
   onClose: () => void;
 }) {
@@ -36,6 +40,8 @@ export function ReportDialog({
   const [title, setTitle] = useState("");
   const [ownerId, setOwnerId] = useState(defaultOwnerId || currentUserId);
   const [ticketId, setTicketId] = useState(defaultTicketId || "");
+  const [wantExtension, setWantExtension] = useState(Boolean(defaultCommitmentId && defaultRequestedDueDate));
+  const [requestedDueDate, setRequestedDueDate] = useState(defaultRequestedDueDate || "");
   const [severity, setSeverity] = useState("MAJOR");
   const [helperId, setHelperId] = useState("");
   const [actionPlan, setActionPlan] = useState("");
@@ -89,6 +95,10 @@ export function ReportDialog({
               ownerId,
               ticketId: ticketId || null,
               commitmentId: defaultCommitmentId || null,
+              requestedDueDate:
+                defaultCommitmentId && wantExtension && requestedDueDate
+                  ? requestedDueDate
+                  : null,
               title,
               mitigationPlan,
               probability,
@@ -102,7 +112,13 @@ export function ReportDialog({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error ?? "Không khai báo được.");
-      showToast(kind === "issue" ? "Đã tạo Issue gắn với công việc." : "Đã báo rủi ro cho Tech Lead.");
+      showToast(
+        kind === "issue"
+          ? "Đã tạo Issue gắn với công việc."
+          : defaultCommitmentId && wantExtension
+            ? "Đã báo rủi ro và gửi đề xuất gia hạn cho Tech Lead."
+            : "Đã báo rủi ro cho Tech Lead.",
+      );
       onClose();
       router.refresh();
     } catch (err) {
@@ -253,6 +269,36 @@ export function ReportDialog({
             </>
           ) : (
             <>
+              {defaultCommitmentId && (
+                <div className="extension-box">
+                  <label className="extension-toggle">
+                    <input
+                      type="checkbox"
+                      checked={wantExtension}
+                      onChange={(event) => setWantExtension(event.target.checked)}
+                    />
+                    <span>
+                      <strong>Xin gia hạn thêm thời gian</strong>{" "}
+                      {currentDueDate && (
+                        <span className="muted">
+                          (hạn hiện tại: {currentDueDate.slice(8, 10)}/{currentDueDate.slice(5, 7)})
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  {wantExtension && (
+                    <label className="field" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <span>Đề xuất hạn hoàn thành mới (mặc định +1 ngày làm việc)</span>
+                      <input
+                        type="date"
+                        value={requestedDueDate}
+                        min={currentDueDate || undefined}
+                        onChange={(event) => setRequestedDueDate(event.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="inline-field">
                 <label className="field">
                   <span>Tác động</span>

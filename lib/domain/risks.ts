@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { canManageDaily, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
-import { currentWorkDate } from "@/lib/working-time";
+import { currentWorkDate, formatDate, nextWorkingDay, parseDate } from "@/lib/working-time";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Khai báo rủi ro mới cho sprint đang chạy; tự gắn vào Daily hôm nay của người phụ trách. */
 export async function createRisk(input: {
@@ -11,6 +13,7 @@ export async function createRisk(input: {
   ownerId?: string | null;
   ticketId?: string | null;
   commitmentId?: string | null;
+  requestedDueDate?: string | null;
   title?: string | null;
   mitigationPlan?: string | null;
   probability?: string | null;
@@ -53,18 +56,45 @@ export async function createRisk(input: {
   const today = currentWorkDate(new Date(), holidays);
 
   let linkedTicketId: string | null = input.ticketId || null;
-  let linkedCommitmentId: string | null = input.commitmentId || null;
+  const linkedCommitmentId: string | null = input.commitmentId || null;
+  let linkedCommitment: {
+    id: string;
+    ticketId: string | null;
+    workDate: string;
+    dueDate: string | null;
+    status: string;
+    acceptanceStatus: string;
+  } | null = null;
 
   if (linkedCommitmentId) {
-    const commitment = await prisma.dailyCommitment.findFirst({
+    linkedCommitment = await prisma.dailyCommitment.findFirst({
       where: {
         id: linkedCommitmentId,
         dailyEntry: { session: { sprint: { projectId: input.projectId } } },
       },
-      select: { id: true, ticketId: true },
+      select: {
+        id: true,
+        ticketId: true,
+        workDate: true,
+        dueDate: true,
+        status: true,
+        acceptanceStatus: true,
+      },
     });
-    if (!commitment) throw new DomainError("Cam kết liên kết không thuộc dự án", 400);
-    if (!linkedTicketId && commitment.ticketId) linkedTicketId = commitment.ticketId;
+    if (!linkedCommitment) throw new DomainError("Cam kết liên kết không thuộc dự án", 400);
+    if (!linkedTicketId && linkedCommitment.ticketId) linkedTicketId = linkedCommitment.ticketId;
+  }
+
+  const reqDueRaw = (input.requestedDueDate ?? "").trim();
+  let validatedRequestedDue: string | null = null;
+  if (reqDueRaw) {
+    if (!DATE_RE.test(reqDueRaw) || formatDate(parseDate(reqDueRaw)) !== reqDueRaw) {
+      throw new DomainError("Ngày xin gia hạn không hợp lệ (YYYY-MM-DD)", 400);
+    }
+    if (linkedCommitment && reqDueRaw < linkedCommitment.workDate) {
+      throw new DomainError("Ngày xin gia hạn không được trước ngày giao việc", 400);
+    }
+    validatedRequestedDue = reqDueRaw;
   }
 
   if (linkedTicketId) {
@@ -90,21 +120,46 @@ export async function createRisk(input: {
   const pick = (value?: string | null) =>
     value && ["LOW", "MEDIUM", "HIGH"].includes(value) ? value : "MEDIUM";
 
-  return prisma.risk.create({
-    data: {
-      projectId: input.projectId,
-      sprintId,
-      dailyEntryId: entry.id,
-      ownerId,
-      ticketId: linkedTicketId,
-      commitmentId: linkedCommitmentId,
-      title,
-      mitigationPlan,
-      triggerCondition: input.triggerCondition?.trim() || null,
-      probability: pick(input.probability),
-      impact: pick(input.impact),
-      status: "OPEN",
-    },
+  const shouldNegotiate =
+    Boolean(linkedCommitment && linkedCommitment.status === "PLANNED") &&
+    (Boolean(validatedRequestedDue) || linkedCommitment?.acceptanceStatus === "PENDING_ACCEPT");
+
+  const nextRequestedDue =
+    validatedRequestedDue ??
+    (linkedCommitment
+      ? nextWorkingDay(linkedCommitment.dueDate ?? linkedCommitment.workDate, holidays)
+      : null);
+
+  return prisma.$transaction(async (tx) => {
+    const createdRisk = await tx.risk.create({
+      data: {
+        projectId: input.projectId,
+        sprintId,
+        dailyEntryId: entry.id,
+        ownerId,
+        ticketId: linkedTicketId,
+        commitmentId: linkedCommitmentId,
+        title,
+        mitigationPlan,
+        triggerCondition: input.triggerCondition?.trim() || null,
+        probability: pick(input.probability),
+        impact: pick(input.impact),
+        status: "OPEN",
+      },
+    });
+
+    if (shouldNegotiate && linkedCommitment) {
+      await tx.dailyCommitment.update({
+        where: { id: linkedCommitment.id },
+        data: {
+          acceptanceStatus: "NEGOTIATING",
+          requestedDueDate: nextRequestedDue,
+          negotiationNote: title,
+        },
+      });
+    }
+
+    return createdRisk;
   });
 }
 

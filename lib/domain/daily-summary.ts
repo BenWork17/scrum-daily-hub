@@ -33,8 +33,18 @@ export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string)
         member.commitments.length > 0
           ? member.commitments
               .map((c) => {
-                const prefix = c.status === "COMPLETED" ? "[x] " : "";
-                const time = c.targetTime ? ` (mục tiêu ${c.targetTime})` : "";
+                const prefix =
+                  c.status === "COMPLETED"
+                    ? "[x] "
+                    : c.acceptanceStatus === "PENDING_ACCEPT"
+                      ? "[chờ nhận] "
+                      : c.acceptanceStatus === "NEGOTIATING"
+                        ? `[xin gia hạn → ${c.requestedDueDate?.slice(8, 10)}/${c.requestedDueDate?.slice(5, 7)}] `
+                        : "";
+                const duePart = c.isMultiDay
+                  ? ` · hạn ${c.dueDate.slice(8, 10)}/${c.dueDate.slice(5, 7)}`
+                  : "";
+                const time = c.targetTime ? ` (mục tiêu ${c.targetTime}${duePart})` : duePart ? ` (${duePart.slice(3)})` : "";
                 return `${prefix}${c.title}${time}`;
               })
               .join("; ")

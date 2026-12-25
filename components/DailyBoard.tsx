@@ -119,10 +119,15 @@ function AssignForm({ data }: { data: DailyBoardData }) {
     selfOnly ? data.currentUserId : (data.members[0]?.id ?? ""),
   );
   const [title, setTitle] = useState("");
+  const [dueDate, setDueDate] = useState(data.today);
   const [time, setTime] = useState("");
   const [ticketLink, setTicketLink] = useState(data.canCreateBoardTask ? "__NEW_TASK__" : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDueDate(data.today);
+  }, [data.today]);
 
   useEffect(() => {
     if (selfOnly) {
@@ -165,6 +170,7 @@ function AssignForm({ data }: { data: DailyBoardData }) {
           projectId: data.projectId,
           ownerId: targetOwnerId,
           title,
+          dueDate: dueDate || data.today,
           targetTime: time || null,
           ticketId,
           createBoardTask,
@@ -173,11 +179,14 @@ function AssignForm({ data }: { data: DailyBoardData }) {
       const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Không giao được việc.");
       setTitle("");
+      setDueDate(data.today);
       setTime("");
       showToast(
         createBoardTask
-          ? "Đã giao việc vào Daily và tạo Task trên Sprint Board."
-          : "Đã thêm việc vào Daily hôm nay.",
+          ? "Đã giao việc vào Daily và tạo Task trên Sprint Board (chờ Dev xác nhận)."
+          : selfOnly
+            ? "Đã thêm việc vào Daily hôm nay."
+            : "Đã giao việc vào Daily (chờ Dev xác nhận nhận việc).",
       );
       router.refresh();
     } catch (err) {
@@ -229,6 +238,14 @@ function AssignForm({ data }: { data: DailyBoardData }) {
         </select>
       )}
       <input
+        type="date"
+        value={dueDate}
+        min={data.today}
+        onChange={(event) => setDueDate(event.target.value)}
+        aria-label="Hạn hoàn thành (chọn ngày lớn hơn nếu việc dài > 1 ngày)"
+        title="Hạn hoàn thành (mặc định hôm nay; chọn ngày sau nếu việc dài nhiều ngày)"
+      />
+      <input
         type="time"
         value={time}
         onChange={(event) => setTime(event.target.value)}
@@ -252,8 +269,14 @@ type ReportTarget = {
   ownerId?: string;
   ticketId?: string | null;
   commitmentId?: string | null;
+  currentDueDate?: string | null;
+  requestedDueDate?: string | null;
   contextLabel?: string | null;
 };
+
+function shortDateVi(dateStr: string): string {
+  return `${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}`;
+}
 
 function MemberRow({
   member,
@@ -326,6 +349,30 @@ function MemberRow({
       showToast(err instanceof Error ? err.message : "Không check-in được.");
     } finally {
       setBusyCheckIn(false);
+    }
+  }
+
+  async function commitmentAction(
+    commitment: DailyCommitment,
+    action: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION",
+    successMsg: string,
+  ) {
+    if (busyCommitment) return;
+    setBusyCommitment(commitment.id);
+    try {
+      const response = await fetch(`/api/commitments/${commitment.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không cập nhật được trạng thái.");
+      showToast(successMsg);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không cập nhật được trạng thái.");
+    } finally {
+      setBusyCommitment(null);
     }
   }
 
@@ -427,8 +474,13 @@ function MemberRow({
         ) : (
           member.commitments.map((commitment) => {
             const done = commitment.status === "COMPLETED";
+            const isPending = !done && commitment.acceptanceStatus === "PENDING_ACCEPT";
+            const isNegotiating = !done && commitment.acceptanceStatus === "NEGOTIATING";
             return (
-              <div className={`card commit${done ? " is-done" : ""}`} key={commitment.id}>
+              <div
+                className={`card commit${done ? " is-done" : ""}${isPending ? " is-pending" : ""}${isNegotiating ? " is-negotiating" : ""}`}
+                key={commitment.id}
+              >
                 <div className="commit-row">
                   <button
                     className="check"
@@ -447,25 +499,40 @@ function MemberRow({
                 </div>
                 <div className="meta">
                   {commitment.code && <span className="code">{commitment.code}</span>}
+                  {commitment.isMultiDay && (
+                    <span className="chip indigo" title={`Giao ${shortDateVi(commitment.workDate)} → Hạn ${shortDateVi(commitment.dueDate)}`}>
+                      Hạn {shortDateVi(commitment.dueDate)}
+                    </span>
+                  )}
                   {commitment.targetTime && <span className="chip">{commitment.targetTime}</span>}
-                  {data.isToday && commitment.status === "PLANNED" && (
+                  {isPending && (
+                    <span className="chip indigo">Chờ Dev xác nhận</span>
+                  )}
+                  {isNegotiating && (
+                    <span className="chip amber">
+                      Xin hạn → {commitment.requestedDueDate ? shortDateVi(commitment.requestedDueDate) : "+1 ngày"}
+                    </span>
+                  )}
+                  {data.isToday && commitment.status === "PLANNED" && !isPending && !isNegotiating && (
                     <button
                       className="card-action-link risk-quick-btn"
                       type="button"
-                      title="Thấy nguy cơ trễ/vướng khi nhận việc? Báo rủi ro sớm cho Tech Lead"
+                      title="Gặp rủi ro cần báo sớm Tech Lead hoặc xin thêm thời gian"
                       onClick={() =>
                         onReport({
                           kind: "risk",
                           ownerId: member.id,
                           ticketId: commitment.ticketId,
                           commitmentId: commitment.id,
+                          currentDueDate: commitment.dueDate,
+                          requestedDueDate: commitment.suggestedExtensionDate,
                           contextLabel: commitment.code
                             ? `${commitment.code} · ${commitment.title}`
                             : commitment.title,
                         })
                       }
                     >
-                      ! Báo rủi ro
+                      ! Báo rủi ro / Xin hạn
                     </button>
                   )}
                   {commitment.canDelete && (
@@ -481,6 +548,89 @@ function MemberRow({
                     </button>
                   )}
                 </div>
+
+                {commitment.canAccept && (
+                  <div className="commit-actions-row">
+                    <button
+                      className="btn primary sm"
+                      type="button"
+                      disabled={busyCommitment === commitment.id}
+                      onClick={() =>
+                        void commitmentAction(
+                          commitment,
+                          "ACCEPT",
+                          `Đã xác nhận nhận việc “${commitment.title}”.`,
+                        )
+                      }
+                    >
+                      {busyCommitment === commitment.id ? "…" : "✓ Nhận việc"}
+                    </button>
+                    <button
+                      className="btn ghost sm"
+                      type="button"
+                      disabled={busyCommitment === commitment.id}
+                      onClick={() =>
+                        onReport({
+                          kind: "risk",
+                          ownerId: member.id,
+                          ticketId: commitment.ticketId,
+                          commitmentId: commitment.id,
+                          currentDueDate: commitment.dueDate,
+                          requestedDueDate: commitment.suggestedExtensionDate,
+                          contextLabel: commitment.code
+                            ? `${commitment.code} · ${commitment.title}`
+                            : commitment.title,
+                        })
+                      }
+                    >
+                      ! Nêu rủi ro / Xin +1 ngày
+                    </button>
+                  </div>
+                )}
+
+                {isNegotiating && (
+                  <div className="commit-negotiate-box">
+                    {commitment.negotiationNote && (
+                      <p className="mit" style={{ marginTop: 0 }}>
+                        Lý do: {commitment.negotiationNote}
+                      </p>
+                    )}
+                    {commitment.canReviewExtension ? (
+                      <div className="commit-actions-row" style={{ marginTop: 6 }}>
+                        <button
+                          className="btn primary sm"
+                          type="button"
+                          disabled={busyCommitment === commitment.id}
+                          onClick={() =>
+                            void commitmentAction(
+                              commitment,
+                              "APPROVE_EXTENSION",
+                              `Đã duyệt gia hạn đến ${commitment.requestedDueDate ? shortDateVi(commitment.requestedDueDate) : "ngày làm việc tới"}.`,
+                            )
+                          }
+                        >
+                          ✓ Duyệt hạn {commitment.requestedDueDate ? shortDateVi(commitment.requestedDueDate) : "+1 ngày"}
+                        </button>
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busyCommitment === commitment.id}
+                          onClick={() =>
+                            void commitmentAction(
+                              commitment,
+                              "REJECT_EXTENSION",
+                              "Đã giữ nguyên hạn cũ và gửi lại cho Dev xác nhận.",
+                            )
+                          }
+                        >
+                          Giữ hạn cũ
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mit">Đang chờ Tech Lead duyệt gia hạn.</p>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })
@@ -857,6 +1007,8 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
           defaultOwnerId={reportTarget.ownerId}
           defaultTicketId={reportTarget.ticketId}
           defaultCommitmentId={reportTarget.commitmentId}
+          currentDueDate={reportTarget.currentDueDate}
+          defaultRequestedDueDate={reportTarget.requestedDueDate}
           contextLabel={reportTarget.contextLabel}
           onClose={() => setReportTarget(null)}
         />

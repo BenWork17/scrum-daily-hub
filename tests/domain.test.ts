@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { createUnplannedIssue, materializeRisk } from "@/lib/domain/issues";
+import { createCommitment } from "@/lib/domain/commitments";
+import { createUnplannedIssue, materializeRisk, updateCommitment } from "@/lib/domain/issues";
 import { createRisk } from "@/lib/domain/risks";
 import { runDayRollover } from "@/lib/domain/rollover";
 import { createTicket, updateTicket } from "@/lib/domain/tickets";
+import { addDays, currentWorkDate } from "@/lib/working-time";
 import { createBaseProject, resetDatabase } from "./helpers";
 
 beforeEach(async () => {
@@ -136,6 +138,79 @@ describe("Rollover qua ngày", () => {
       severity: "BLOCKER",
     });
     expect(linkedIssue.ticketId).toBe(ticket.id);
+  });
+
+  it("việc nhiều ngày + xác nhận nhận việc + báo rủi ro xin gia hạn + Lead duyệt hạn mới", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const today = currentWorkDate(new Date(), new Set());
+    const duePlus2 = addDays(today, 2);
+    const duePlus3 = addDays(today, 3);
+
+    // 1. Lead giao việc kéo dài 3 ngày (kèm tạo Task Board) -> trạng thái PENDING_ACCEPT
+    const c = await createCommitment({
+      projectId: project.id,
+      actorId: leader.id,
+      ownerId: dev.id,
+      title: "Xây dựng module đồng bộ thanh toán",
+      dueDate: duePlus2,
+      createBoardTask: true,
+    });
+    expect(c.acceptanceStatus).toBe("PENDING_ACCEPT");
+    expect(c.dueDate).toBe(duePlus2);
+    expect(c.ticketId).toBeTruthy();
+
+    // Sang ngày tiếp theo (chưa tới duePlus2) -> KHÔNG bị tự động chuyển sang Issue
+    const midRollover = await runDayRollover(project.id, addDays(today, 1));
+    expect(midRollover.createdIssues).toBe(0);
+
+    // Lead không được tự bấm ACCEPT thay Dev
+    await expect(updateCommitment(c.id, leader.id, { action: "ACCEPT" })).rejects.toMatchObject({
+      status: 403,
+    });
+
+    // 2. Dev thấy rủi ro trước khi nhận -> báo Risk kèm xin gia hạn thêm 1 ngày (duePlus3)
+    const risk = await createRisk({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ownerId: dev.id,
+      commitmentId: c.id,
+      requestedDueDate: duePlus3,
+      title: "Chưa rõ spec webhook nên cần thêm 1 ngày",
+      mitigationPlan: "Chốt spec với Tech Lead sáng nay",
+    });
+    expect(risk.commitmentId).toBe(c.id);
+
+    const negotiating = await prisma.dailyCommitment.findUnique({ where: { id: c.id } });
+    expect(negotiating?.acceptanceStatus).toBe("NEGOTIATING");
+    expect(negotiating?.requestedDueDate).toBe(duePlus3);
+
+    // 3. Lead duyệt gia hạn -> dueDate & Ticket.targetDueDate nâng lên duePlus3, trạng thái thành ACCEPTED
+    const approved = await updateCommitment(c.id, leader.id, { action: "APPROVE_EXTENSION" });
+    expect(approved.acceptanceStatus).toBe("ACCEPTED");
+    expect(approved.dueDate).toBe(duePlus3);
+    expect(approved.requestedDueDate).toBeNull();
+
+    const syncedTicket = await prisma.ticket.findUnique({ where: { id: c.ticketId! } });
+    expect(syncedTicket?.targetDueDate).toBe(duePlus3);
+
+    // 4. Quá hẳn hạn mới (duePlus3 + 1) mà vẫn chưa xong -> tự động nhảy sang Issue
+    const lateRollover = await runDayRollover(project.id, addDays(duePlus3, 1));
+    expect(lateRollover.createdIssues).toBeGreaterThanOrEqual(1);
+    const afterLate = await prisma.dailyCommitment.findUnique({ where: { id: c.id } });
+    expect(afterLate?.status).toBe("MISSED_CARRIED_OVER");
+
+    // 5. Dev bấm xác nhận nhận việc trực tiếp trên 1 việc khác
+    const c2 = await createCommitment({
+      projectId: project.id,
+      actorId: leader.id,
+      ownerId: dev.id,
+      title: "Fix bug CSS bảng",
+    });
+    expect(c2.acceptanceStatus).toBe("PENDING_ACCEPT");
+    const accepted = await updateCommitment(c2.id, dev.id, { action: "ACCEPT" });
+    expect(accepted.acceptanceStatus).toBe("ACCEPTED");
+    expect(accepted.acceptedAt).not.toBeNull();
   });
 });
 

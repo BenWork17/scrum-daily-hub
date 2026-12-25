@@ -195,17 +195,22 @@ model DailyEntry {
 }
 
 model DailyCommitment {
-  id           String    @id @default(cuid())
-  dailyEntryId String
-  ticketId     String?
-  ownerId      String
-  workDate     String
-  title        String
-  targetTime   String?
-  status       String    @default("PLANNED") // PLANNED | COMPLETED | MISSED_CARRIED_OVER
-  completedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  dailyEntryId     String
+  ticketId         String?
+  ownerId          String
+  workDate         String
+  dueDate          String? // YYYY-MM-DD (mặc định = workDate nếu làm 1 ngày; lớn hơn workDate nếu việc nhiều ngày)
+  title            String
+  targetTime       String?
+  status           String    @default("PLANNED") // PLANNED | COMPLETED | MISSED_CARRIED_OVER
+  acceptanceStatus String    @default("ACCEPTED") // PENDING_ACCEPT | ACCEPTED | NEGOTIATING
+  acceptedAt       DateTime?
+  requestedDueDate String? // Ngày hạn mới dev đề xuất khi báo rủi ro xin thêm thời gian
+  negotiationNote  String? // Lý do / rủi ro khi xin gia hạn
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   dailyEntry     DailyEntry @relation(fields: [dailyEntryId], references: [id], onDelete: Cascade)
   ticket         Ticket?    @relation(fields: [ticketId], references: [id], onDelete: SetNull)
@@ -214,6 +219,7 @@ model DailyCommitment {
   risks          Risk[]
 
   @@index([workDate, status])
+  @@index([dueDate, status])
 }
 
 model Risk {
