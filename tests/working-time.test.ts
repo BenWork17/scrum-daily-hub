@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   currentWorkDate,
+  formatDateInAppTz,
+  formatTimeInAppTz,
   parseDate,
   previousWorkingDay,
   subtractWorkingMinutes,
@@ -49,5 +51,13 @@ describe("working-time", () => {
     const end = at("2026-01-06", "16:00");
     const start = subtractWorkingMinutes(end, 290, NO_HOLIDAYS);
     expect(workingMinutesBetween(start, end, NO_HOLIDAYS)).toBe(290);
+  });
+
+  it("formatTimeInAppTz và formatDateInAppTz luôn hiển thị đúng giờ Việt Nam (UTC+7)", () => {
+    // 03:55 UTC = 10:55 giờ Việt Nam (cùng ngày)
+    expect(formatTimeInAppTz(new Date("2026-12-25T03:55:00Z"))).toBe("10:55");
+    // 17:30 UTC ngày 24/12 = 00:30 ngày 25/12 giờ Việt Nam
+    expect(formatDateInAppTz(new Date("2026-12-24T17:30:00Z"))).toBe("2026-12-25");
+    expect(formatTimeInAppTz(new Date("2026-12-24T17:30:00Z"))).toBe("00:30");
   });
 });

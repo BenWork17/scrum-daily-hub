@@ -12,8 +12,37 @@ export const DEFAULT_SCHEDULE: WorkSchedule = {
   workEnd: "17:30",
 };
 
+export const APP_TIMEZONE = process.env.APP_TIMEZONE || "Asia/Ho_Chi_Minh";
+
 export function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
+}
+
+/** YYYY-MM-DD theo múi giờ làm việc của nhóm (mặc định Asia/Ho_Chi_Minh, UTC+7). */
+export function formatDateInAppTz(date: Date, timeZone: string = APP_TIMEZONE): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
+/** HH:mm theo múi giờ làm việc của nhóm (mặc định Asia/Ho_Chi_Minh, UTC+7). */
+export function formatTimeInAppTz(date: Date, timeZone: string = APP_TIMEZONE): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const h = Number(parts.find((p) => p.type === "hour")?.value ?? "0") % 24;
+  const m = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  return `${pad2(h)}:${pad2(m)}`;
 }
 
 /** YYYY-MM-DD theo giờ máy chủ (múi giờ của nhóm). */
@@ -61,9 +90,9 @@ export function nextWorkingDay(dateStr: string, holidays: Set<string>): string {
   return cursor;
 }
 
-/** Ngày làm việc hiện tại: nếu hôm nay là cuối tuần/ngày lễ thì lùi về ngày làm việc trước. */
+/** Ngày làm việc hiện tại (theo múi giờ nhóm): nếu hôm nay là cuối tuần/ngày lễ thì lùi về ngày làm việc trước. */
 export function currentWorkDate(now: Date, holidays: Set<string>): string {
-  const today = formatDate(now);
+  const today = formatDateInAppTz(now);
   return isWorkingDay(today, holidays) ? today : previousWorkingDay(today, holidays);
 }
 

@@ -42,17 +42,17 @@ export async function checkInMember(input: {
     }
   }
 
-  const session =
-    (await prisma.dailySession.findUnique({
-      where: { sprintId_date: { sprintId: sprint.id, date: today } },
-    })) ??
-    (await prisma.dailySession.create({ data: { sprintId: sprint.id, date: today } }));
+  const session = await prisma.dailySession.upsert({
+    where: { sprintId_date: { sprintId: sprint.id, date: today } },
+    update: {},
+    create: { sprintId: sprint.id, date: today },
+  });
 
-  const entry =
-    (await prisma.dailyEntry.findUnique({
-      where: { sessionId_memberId: { sessionId: session.id, memberId: targetId } },
-    })) ??
-    (await prisma.dailyEntry.create({ data: { sessionId: session.id, memberId: targetId } }));
+  const entry = await prisma.dailyEntry.upsert({
+    where: { sessionId_memberId: { sessionId: session.id, memberId: targetId } },
+    update: {},
+    create: { sessionId: session.id, memberId: targetId },
+  });
 
   if (entry.checkedInAt) return entry;
 

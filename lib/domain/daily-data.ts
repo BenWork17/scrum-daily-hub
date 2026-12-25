@@ -10,6 +10,7 @@ import { roleLabelFor, type WorkspaceContext } from "@/lib/domain/workspace";
 import {
   currentWorkDate,
   dateLabelVi,
+  formatTimeInAppTz,
   minutesToLabel,
   nextWorkingDay,
   previousWorkingDay,
@@ -164,9 +165,7 @@ export function issueChips(
 }
 
 function formatTime(value: Date): string {
-  const h = value.getHours();
-  const m = value.getMinutes();
-  return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
+  return formatTimeInAppTz(value);
 }
 
 export async function getDailyBoardData(

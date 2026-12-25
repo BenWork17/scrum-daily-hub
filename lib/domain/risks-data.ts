@@ -3,7 +3,7 @@ import { canManageDaily } from "@/lib/domain/rbac";
 import { issueChips, LEVEL_LABELS, splitOverdueTitle, type DailyChip } from "@/lib/domain/daily-data";
 import { runDayRollover } from "@/lib/domain/rollover";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
-import { scheduleOf, workingMinutesBetween } from "@/lib/working-time";
+import { formatTimeInAppTz, scheduleOf, workingMinutesBetween } from "@/lib/working-time";
 
 export type RiskRow = {
   id: string;
@@ -45,9 +45,7 @@ export type RisksData = {
 };
 
 function hhmm(date: Date): string {
-  const h = date.getHours();
-  const m = date.getMinutes();
-  return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
+  return formatTimeInAppTz(date);
 }
 
 export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
