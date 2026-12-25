@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getMembership } from "@/lib/domain/rbac";
+import { canManageDaily, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
 import { currentWorkDate } from "@/lib/working-time";
 
@@ -76,5 +76,31 @@ export async function createRisk(input: {
       impact: pick(input.impact),
       status: "OPEN",
     },
+  });
+}
+
+const RISK_CLOSE_STATUSES = ["MITIGATED", "CLOSED"] as const;
+
+/** Đánh dấu rủi ro đã phòng ngừa ổn (MITIGATED) hoặc đóng (CLOSED). */
+export async function updateRiskStatus(riskId: string, actorId: string, status?: string | null) {
+  const risk = await prisma.risk.findUnique({ where: { id: riskId } });
+  if (!risk) throw new DomainError("Không tìm thấy rủi ro", 404);
+  const membership = await getMembership(actorId, risk.projectId);
+  if (!membership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+
+  const manager = await canManageDaily(actorId, risk.projectId, risk.sprintId);
+  if (actorId !== risk.ownerId && !manager) {
+    throw new DomainError("Chỉ người phụ trách hoặc Leader/PO/SM được đóng rủi ro", 403);
+  }
+  if (risk.status !== "OPEN") {
+    throw new DomainError("Rủi ro này không còn ở trạng thái đang mở", 409);
+  }
+  if (!status || !(RISK_CLOSE_STATUSES as readonly string[]).includes(status)) {
+    throw new DomainError("Trạng thái rủi ro không hợp lệ", 400);
+  }
+
+  return prisma.risk.update({
+    where: { id: riskId },
+    data: { status },
   });
 }

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getMembership, isProductOwner } from "@/lib/domain/rbac";
+import { canManageSprintScope, getMembership } from "@/lib/domain/rbac";
 import { getPreviousSprint } from "@/lib/domain/sprints";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
 import { pad2, parseDate } from "@/lib/working-time";
@@ -82,7 +82,7 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
       include: { user: true },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     }),
-    isProductOwner(ctx.userId, ctx.project.id),
+    canManageSprintScope(ctx.userId, ctx.project.id),
   ]);
 
   let velocityHint: number | null = null;

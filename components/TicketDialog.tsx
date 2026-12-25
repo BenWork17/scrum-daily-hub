@@ -45,6 +45,8 @@ export function TicketDialog({
   members,
   mode,
   ticket,
+  canAssignSprint = true,
+  defaultDestination,
   onClose,
 }: {
   projectId: string;
@@ -53,6 +55,8 @@ export function TicketDialog({
   members: Member[];
   mode: "create" | "edit";
   ticket?: TicketInitial;
+  canAssignSprint?: boolean;
+  defaultDestination?: "backlog" | "sprint";
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(ticket?.title ?? "");
@@ -61,7 +65,13 @@ export function TicketDialog({
   const [points, setPoints] = useState(ticket?.points ?? 2);
   const [assigneeId, setAssigneeId] = useState(ticket?.assigneeId ?? "");
   const [destination, setDestination] = useState<"backlog" | "sprint">(
-    ticket?.sprintId ? "sprint" : "backlog",
+    ticket
+      ? ticket.sprintId
+        ? "sprint"
+        : "backlog"
+      : defaultDestination === "sprint" && sprintId && canAssignSprint
+        ? "sprint"
+        : "backlog",
   );
   const [status, setStatus] = useState(
     ticket?.sprintId ? ticket.status : "TODO",
@@ -238,10 +248,11 @@ export function TicketDialog({
               <span>Đưa vào</span>
               <select
                 value={destination}
+                disabled={!canAssignSprint && (mode === "create" || Boolean(ticket?.sprintId))}
                 onChange={(event) => setDestination(event.target.value as "backlog" | "sprint")}
               >
                 <option value="backlog">Backlog</option>
-                <option value="sprint" disabled={!sprintId}>
+                <option value="sprint" disabled={!sprintId || !canAssignSprint}>
                   {sprintName ? `${sprintName} (sprint đang chạy)` : "Chưa có sprint đang chạy"}
                 </option>
               </select>
@@ -345,8 +356,8 @@ export function TicketDialog({
           </div>
 
           <p className="form-hint">
-            Chuyển ticket vào/rời sprint đang chạy cần Product Owner. Ticket 8 điểm phải tách nhỏ trước khi vào sprint.
-            Trạng thái Đạt của AC có thể tick ngay trong danh sách trên khi sửa ticket.
+            Leader và Product Owner được đưa ticket vào/rời sprint đang chạy. Ticket 8 điểm phải tách nhỏ trước khi vào
+            sprint. Trạng thái Đạt của AC có thể tick ngay trong danh sách trên khi sửa ticket.
           </p>
 
           {error && (

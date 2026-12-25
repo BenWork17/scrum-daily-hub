@@ -192,8 +192,8 @@ export function BacklogView({ data }: { data: BacklogData }) {
               <h2>Quy tắc nhanh</h2>
             </div>
             <p className="form-hint">
-              Mọi thành viên được sửa ticket; Leader/PO được xóa ticket. Chuyển ticket vào/rời sprint đang chạy cần
-              Product Owner. Ticket 5 điểm nên cân nhắc tách nhỏ; ticket 8 điểm phải tách trước khi vào sprint.
+              Mọi thành viên được sửa ticket; Leader/PO được xóa ticket và chuyển ticket vào/rời sprint đang chạy.
+              Ticket 5 điểm nên cân nhắc tách nhỏ; ticket 8 điểm phải tách trước khi vào sprint.
             </p>
             <div className="form-hint" style={{ marginTop: 8 }}>
               {STATUS_LEGEND.map(([label, tone]) => (
@@ -212,6 +212,7 @@ export function BacklogView({ data }: { data: BacklogData }) {
           sprintId={data.sprintId}
           sprintName={data.sprintName}
           members={data.members}
+          canAssignSprint={data.canAssignSprint}
           mode={dialog.mode}
           ticket={dialog.mode === "edit" ? dialog.ticket : undefined}
           onClose={() => setDialog(null)}

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { canManageDaily, getMembership, isProductOwner } from "@/lib/domain/rbac";
+import { canManageSprintScope, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
 import { formatDate, parseDate } from "@/lib/working-time";
 
@@ -79,8 +79,8 @@ export async function createTicket(input: {
     if (!sprint) throw new DomainError("Sprint không thuộc dự án", 400);
     if (sprint.status === "COMPLETED") throw new DomainError("Không thể thêm ticket vào sprint đã kết thúc", 409);
     if (sprint.status === "ACTIVE") {
-      const po = await isProductOwner(input.actorId, input.projectId);
-      if (!po) throw new DomainError("Chỉ Product Owner được thêm ticket vào sprint đang chạy", 403);
+      const allowed = await canManageSprintScope(input.actorId, input.projectId);
+      if (!allowed) throw new DomainError("Chỉ Leader hoặc Product Owner được thêm ticket vào sprint đang chạy", 403);
     }
     if (points === 8) throw new DomainError("Ticket 8 điểm phải được tách nhỏ trước khi đưa vào sprint", 400);
   }
@@ -269,9 +269,9 @@ export async function updateTicket(
     }
     const involvesActive = currentSprint?.status === "ACTIVE" || targetSprint?.status === "ACTIVE";
     if (involvesActive) {
-      const po = await isProductOwner(actorId, ticket.projectId);
-      if (!po) {
-        throw new DomainError("Chỉ Product Owner được thay đổi phạm vi sprint đang chạy", 403);
+      const allowed = await canManageSprintScope(actorId, ticket.projectId);
+      if (!allowed) {
+        throw new DomainError("Chỉ Leader hoặc Product Owner được thay đổi phạm vi sprint đang chạy", 403);
       }
     }
   }

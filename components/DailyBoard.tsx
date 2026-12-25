@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { showToast } from "@/lib/client-toast";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
-import { formatMentorDailySummary } from "@/lib/domain/daily-share";
+import { ReportDialog } from "@/components/ReportDialog";
+import { formatMentorDailySummary } from "@/lib/domain/daily-summary";
 import type { DailyBoardData, DailyCommitment, DailyMember } from "@/lib/domain/daily-data";
 
 function formatClock(seconds: number): string {
@@ -112,46 +113,71 @@ function RootCauseForm({ issueId }: { issueId: string }) {
 
 function AssignForm({ data }: { data: DailyBoardData }) {
   const router = useRouter();
-  const [ownerId, setOwnerId] = useState(data.members[0]?.id ?? "");
+  const selfOnly = !data.canManage;
+  const [ownerId, setOwnerId] = useState(
+    selfOnly ? data.currentUserId : (data.members[0]?.id ?? ""),
+  );
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
+  const [ticketLink, setTicketLink] = useState(data.canCreateBoardTask ? "__NEW_TASK__" : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (selfOnly) {
+      setOwnerId(data.currentUserId);
+      return;
+    }
     if (!data.members.some((member) => member.id === ownerId)) {
       setOwnerId(data.members[0]?.id ?? "");
     }
-  }, [data.members, ownerId]);
+  }, [data.members, data.currentUserId, ownerId, selfOnly]);
+
+  function onTicketLinkChange(nextValue: string) {
+    setTicketLink(nextValue);
+    if (nextValue && nextValue !== "__NEW_TASK__" && !title.trim()) {
+      const matched = data.sprintTickets.find((t) => t.id === nextValue);
+      if (matched) setTitle(matched.title);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    if (!ownerId) {
+    const targetOwnerId = selfOnly ? data.currentUserId : ownerId;
+    if (!targetOwnerId) {
       setError("Chưa có thành viên để giao việc.");
       return;
     }
     if (!title.trim()) {
-      setError("Cần nhập nội dung giao việc.");
+      setError("Cần nhập nội dung công việc.");
       return;
     }
     setSaving(true);
     try {
+      const createBoardTask = ticketLink === "__NEW_TASK__";
+      const ticketId = ticketLink && !createBoardTask ? ticketLink : null;
       const response = await fetch("/api/commitments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId: data.projectId,
-          ownerId,
+          ownerId: targetOwnerId,
           title,
           targetTime: time || null,
+          ticketId,
+          createBoardTask,
         }),
       });
       const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Không giao được việc.");
       setTitle("");
       setTime("");
-      showToast("Đã giao việc vào Daily hôm nay.");
+      showToast(
+        createBoardTask
+          ? "Đã giao việc vào Daily và tạo Task trên Sprint Board."
+          : "Đã thêm việc vào Daily hôm nay.",
+      );
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không giao được việc.");
@@ -162,25 +188,45 @@ function AssignForm({ data }: { data: DailyBoardData }) {
 
   return (
     <form className="assign-bar" onSubmit={submit}>
-      <span className="assign-label">Giao việc hôm nay</span>
-      <select
-        value={ownerId}
-        onChange={(event) => setOwnerId(event.target.value)}
-        aria-label="Giao cho thành viên"
-      >
-        {data.members.map((member) => (
-          <option key={member.id} value={member.id}>
-            {member.name}
-          </option>
-        ))}
-      </select>
+      <span className="assign-label">{selfOnly ? "Thêm việc hôm nay" : "Giao việc hôm nay"}</span>
+      {!selfOnly && (
+        <select
+          value={ownerId}
+          onChange={(event) => setOwnerId(event.target.value)}
+          aria-label="Giao cho thành viên"
+        >
+          {data.members.map((member) => (
+            <option key={member.id} value={member.id}>
+              {member.name}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         type="text"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        placeholder="Ý tưởng / đầu ra cần hoàn thành"
+        placeholder="Đầu ra cần hoàn thành hôm nay"
         aria-label="Nội dung giao việc"
       />
+      {(data.canCreateBoardTask || data.sprintTickets.length > 0) && (
+        <select
+          value={ticketLink}
+          onChange={(event) => onTicketLinkChange(event.target.value)}
+          aria-label="Liên kết với Sprint Board"
+          title="Gắn với ticket có sẵn hoặc tạo nhanh Task trên Sprint Board"
+        >
+          <option value="">Chỉ ghi ở Daily</option>
+          {data.canCreateBoardTask && (
+            <option value="__NEW_TASK__">+ Đồng bộ lên Sprint Board</option>
+          )}
+          {data.sprintTickets.map((ticket) => (
+            <option key={ticket.id} value={ticket.id}>
+              Gắn {ticket.code} · {ticket.title}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         type="time"
         value={time}
@@ -188,8 +234,8 @@ function AssignForm({ data }: { data: DailyBoardData }) {
         aria-label="Giờ mục tiêu (tuỳ chọn)"
         title="Giờ mục tiêu (tuỳ chọn)"
       />
-      <button className="btn primary" type="submit" disabled={saving || !ownerId}>
-        {saving ? "Đang giao…" : "Giao việc"}
+      <button className="btn primary" type="submit" disabled={saving || (!selfOnly && !ownerId)}>
+        {saving ? "Đang lưu…" : selfOnly ? "Thêm việc" : "Giao việc"}
       </button>
       {error && (
         <p className="assign-error" role="alert">
@@ -204,6 +250,47 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
   const router = useRouter();
   const [busyCommitment, setBusyCommitment] = useState<string | null>(null);
   const [busyCheckIn, setBusyCheckIn] = useState(false);
+  const [busyItem, setBusyItem] = useState<string | null>(null);
+
+  async function closeRisk(riskId: string) {
+    if (busyItem) return;
+    setBusyItem(riskId);
+    try {
+      const response = await fetch(`/api/risks/${riskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "MITIGATED" }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không đóng được rủi ro.");
+      showToast("Đã đánh dấu rủi ro đã ổn.");
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không đóng được rủi ro.");
+    } finally {
+      setBusyItem(null);
+    }
+  }
+
+  async function resolveIssue(issueId: string) {
+    if (busyItem) return;
+    setBusyItem(issueId);
+    try {
+      const response = await fetch(`/api/issues/${issueId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "RESOLVED" }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không đóng được vấn đề.");
+      showToast("Đã đánh dấu vấn đề đã xử lý.");
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không đóng được vấn đề.");
+    } finally {
+      setBusyItem(null);
+    }
+  }
 
   async function checkIn() {
     if (busyCheckIn) return;
@@ -283,7 +370,7 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
               <div className="checkin" style={{ color: "var(--faint)" }}>
                 <span className="dot" />
                 Chưa check-in
-                {(member.id === data.currentUserId || data.canManage) && (
+                {data.isToday && (member.id === data.currentUserId || data.canManage) && (
                   <button
                     className="checkin-btn"
                     type="button"
@@ -376,6 +463,16 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
               <p className="mit">{risk.mitigationPlan}</p>
               <div className="card-foot">
                 <PromoteRiskButton risk={{ id: risk.id, title: risk.title }} members={data.membersForSelect} />
+                {risk.canClose && (
+                  <button
+                    className="card-action-link"
+                    type="button"
+                    disabled={busyItem === risk.id}
+                    onClick={() => void closeRisk(risk.id)}
+                  >
+                    {busyItem === risk.id ? "…" : "Đã ổn"}
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -404,6 +501,18 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
                 ) : (
                   <p className="issue-root-note">Chờ {member.name} bổ sung nguyên nhân gốc</p>
                 ))}
+              {issue.canResolve && (
+                <div className="card-foot">
+                  <button
+                    className="card-action-link"
+                    type="button"
+                    disabled={busyItem === issue.id}
+                    onClick={() => void resolveIssue(issue.id)}
+                  >
+                    {busyItem === issue.id ? "…" : "Đánh dấu đã xử lý ✓"}
+                  </button>
+                </div>
+              )}
             </div>
           ))
         )}
@@ -416,6 +525,7 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | "issue" | "risk">("all");
   const [rolloverBusy, setRolloverBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [origin, setOrigin] = useState("");
 
   useEffect(() => {
@@ -491,6 +601,11 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
             <Link className="btn ghost" href="/daily">
               Hôm nay
             </Link>
+          )}
+          {data.isToday && (
+            <button className="btn ghost" type="button" onClick={() => setReportOpen(true)}>
+              + Rủi ro / Vấn đề
+            </button>
           )}
           {data.isToday && <DailyTimer />}
           {data.canManage && data.isToday && (
@@ -602,14 +717,31 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         </div>
       )}
 
-      {data.canManage && data.members.length > 0 && (
+      {data.isToday && (data.canManage || data.canSelfAdd) && data.members.length > 0 && (
         <>
           <AssignForm data={data} />
           <p className="assign-hint">
-            Việc giao hôm nay hiện ngay ở cột “Cam kết hôm nay” của từng người; thành viên có thể tự tick hoàn thành.
+            {data.canCreateBoardTask
+              ? "Mặc định giao việc sẽ đồng bộ tạo Task trên Sprint Board (có thể đổi sang “Chỉ ghi ở Daily” hoặc gắn vào Ticket có sẵn). Thành viên tự tick hoàn thành trong ngày."
+              : "Tự thêm đầu việc cam kết trong ngày và tick hoàn thành trước khi nghỉ; việc chưa xong sang ngày mới sẽ tự chuyển thành Vấn đề quá hạn."}
           </p>
         </>
       )}
+
+      <details className="quick-guide">
+        <summary>Hướng dẫn nhanh quy trình trong ngày cho người mới</summary>
+        <ol>
+          <li>
+            <strong>Đầu ngày (Daily):</strong> Bấm <b>Check-in</b> → Leader giao việc (hoặc thành viên tự thêm việc hôm nay) → Leader bấm <b>Copy tóm tắt gửi Mentor</b>.
+          </li>
+          <li>
+            <strong>Trong ngày:</strong> Cập nhật tiến độ ticket ngay trên <b>Sprint Board</b>; gặp nguy cơ trễ thì bấm <b>+ Rủi ro / Vấn đề</b> để báo sớm.
+          </li>
+          <li>
+            <strong>Cuối ngày:</strong> Tick hoàn thành cam kết đã xong ở cột <b>Cam kết hôm nay</b>. Cam kết chưa xong khi sang ngày làm việc mới sẽ tự chuyển thành Vấn đề quá hạn.
+          </li>
+        </ol>
+      </details>
 
       <div className="matrix-wrap">
         <div className="matrix">
@@ -656,6 +788,16 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
           </span>
         ))}
       </div>
+
+      {reportOpen && (
+        <ReportDialog
+          projectId={data.projectId}
+          sprintId={data.sprintId}
+          members={data.membersForSelect}
+          currentUserId={data.currentUserId}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </>
   );
 }

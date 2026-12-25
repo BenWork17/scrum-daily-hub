@@ -29,6 +29,12 @@ export async function isProductOwner(userId: string, projectId: string): Promise
   return membership?.role === ROLE_PRODUCT_OWNER;
 }
 
+/** Leader hoặc Product Owner được thêm/chuyển/rút ticket khỏi sprint đang chạy. */
+export async function canManageSprintScope(userId: string, projectId: string): Promise<boolean> {
+  const membership = await getMembership(userId, projectId);
+  return membership?.role === ROLE_PRODUCT_OWNER || membership?.role === ROLE_LEADER;
+}
+
 /** SM, Leader hoặc PO được điều hành Daily / chốt ngày / chốt Retro. */
 export async function canManageDaily(userId: string, projectId: string, sprintId: string): Promise<boolean> {
   const membership = await getMembership(userId, projectId);

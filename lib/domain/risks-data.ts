@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { canManageDaily } from "@/lib/domain/rbac";
 import { issueChips, LEVEL_LABELS, splitOverdueTitle, type DailyChip } from "@/lib/domain/daily-data";
 import { runDayRollover } from "@/lib/domain/rollover";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
@@ -13,6 +14,7 @@ export type RiskRow = {
   probability: string;
   impact: string;
   openedLabel: string;
+  canClose: boolean;
 };
 
 export type IssueRow = {
@@ -20,9 +22,12 @@ export type IssueRow = {
   title: string;
   ownerName: string;
   helperName: string | null;
+  rootCause: string | null;
+  actionPlan: string | null;
   severity: string;
   chips: DailyChip[];
   openedLabel: string;
+  canResolve: boolean;
 };
 
 export type RisksData = {
@@ -44,7 +49,7 @@ function hhmm(date: Date): string {
 export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
   await runDayRollover(ctx.project.id, ctx.today);
 
-  const [risks, issues, members] = await Promise.all([
+  const [risks, issues, members, canManage] = await Promise.all([
     prisma.risk.findMany({
       where: { projectId: ctx.project.id, sprintId: ctx.sprint.id, status: "OPEN" },
       include: { owner: true },
@@ -64,6 +69,7 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
       include: { user: true },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     }),
+    canManageDaily(ctx.userId, ctx.project.id, ctx.sprint.id),
   ]);
 
   const now = new Date();
@@ -83,15 +89,19 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
       probability: risk.probability,
       impact: risk.impact,
       openedLabel: hhmm(risk.createdAt),
+      canClose: risk.ownerId === ctx.userId || canManage,
     })),
     issues: issues.map((issue) => ({
       id: issue.id,
       title: splitOverdueTitle(issue.title).displayTitle,
       ownerName: issue.owner.name,
       helperName: issue.helper?.name ?? null,
+      rootCause: issue.rootCause,
+      actionPlan: issue.actionPlan,
       severity: issue.severity,
       chips: issueChips(issue, workingMinutesBetween(issue.occurredAt, now, holidays, schedule)),
       openedLabel: hhmm(issue.occurredAt),
+      canResolve: issue.ownerId === ctx.userId || issue.helperId === ctx.userId || canManage,
     })),
     membersForSelect: members.map((member) => ({ id: member.userId, name: member.user.name })),
     counts: { risks: risks.length, issues: issues.length },

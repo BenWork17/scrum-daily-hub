@@ -1,13 +1,57 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
 import { ReportDialog } from "@/components/ReportDialog";
+import { showToast } from "@/lib/client-toast";
 import type { RisksData } from "@/lib/domain/risks-data";
 
 export function RisksView({ data }: { data: RisksData }) {
+  const router = useRouter();
   const [tab, setTab] = useState<"risk" | "issue">("risk");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function closeRisk(riskId: string, title: string) {
+    if (busyId) return;
+    setBusyId(riskId);
+    try {
+      const response = await fetch(`/api/risks/${riskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "MITIGATED" }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Không đóng được rủi ro.");
+      showToast(`Đã đánh dấu rủi ro “${title}” đã ổn.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không đóng được rủi ro.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resolveIssue(issueId: string, title: string) {
+    if (busyId) return;
+    setBusyId(issueId);
+    try {
+      const response = await fetch(`/api/issues/${issueId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "RESOLVED" }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Không đóng được vấn đề.");
+      showToast(`Đã đánh dấu “${title}” đã xử lý.`);
+      router.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không đóng được vấn đề.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <>
@@ -106,7 +150,19 @@ export function RisksView({ data }: { data: RisksData }) {
                       </td>
                       <td className="muted">{risk.openedLabel}</td>
                       <td className="actions">
-                        <PromoteRiskButton risk={{ id: risk.id, title: risk.title }} members={data.membersForSelect} />
+                        <div className="row-actions">
+                          <PromoteRiskButton risk={{ id: risk.id, title: risk.title }} members={data.membersForSelect} />
+                          {risk.canClose && (
+                            <button
+                              className="btn ghost sm"
+                              type="button"
+                              disabled={busyId === risk.id}
+                              onClick={() => void closeRisk(risk.id, risk.title)}
+                            >
+                              {busyId === risk.id ? "…" : "Đã ổn"}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -127,12 +183,13 @@ export function RisksView({ data }: { data: RisksData }) {
                     <th scope="col">Mức</th>
                     <th scope="col">Nguồn &amp; SLA</th>
                     <th scope="col">Mở lúc</th>
+                    <th scope="col">Hành động</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.issues.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="muted">
+                      <td colSpan={6} className="muted">
                         Không có vấn đề nào đang mở.
                       </td>
                     </tr>
@@ -141,7 +198,9 @@ export function RisksView({ data }: { data: RisksData }) {
                     <tr className="row-issue" key={issue.id}>
                       <td>
                         <div className="title">{issue.title}</div>
+                        {issue.rootCause && <div className="desc">Nguyên nhân: {issue.rootCause}</div>}
                         {issue.helperName && <div className="desc">Hỗ trợ: {issue.helperName}</div>}
+                        {!issue.helperName && issue.actionPlan && <div className="desc">{issue.actionPlan}</div>}
                       </td>
                       <td>{issue.ownerName}</td>
                       <td>
@@ -157,6 +216,20 @@ export function RisksView({ data }: { data: RisksData }) {
                         </span>
                       </td>
                       <td className="muted">{issue.openedLabel}</td>
+                      <td className="actions">
+                        {issue.canResolve ? (
+                          <button
+                            className="btn ghost sm"
+                            type="button"
+                            disabled={busyId === issue.id}
+                            onClick={() => void resolveIssue(issue.id, issue.title)}
+                          >
+                            {busyId === issue.id ? "…" : "Đã xử lý"}
+                          </button>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

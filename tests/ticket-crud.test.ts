@@ -65,11 +65,11 @@ describe("CRUD Ticket (UI/Leader)", () => {
     expect(done.doneAt).not.toBeNull();
   });
 
-  it("khóa phạm vi sprint: Developer không được đưa ticket vào/ra sprint đang chạy; PO thì được", async () => {
-    const { po, dev, project, sprint } = await createBaseProject();
+  it("khóa phạm vi sprint: Developer không được đưa ticket vào/ra sprint đang chạy; Leader và PO thì được", async () => {
+    const { po, leader, dev, project, sprint } = await createBaseProject();
     const backlogTicket = await createTicket({
       projectId: project.id,
-      actorId: po.id,
+      actorId: leader.id,
       title: "Ticket Backlog",
       points: 2,
     });
@@ -78,17 +78,27 @@ describe("CRUD Ticket (UI/Leader)", () => {
       updateTicket(backlogTicket.id, dev.id, { sprintId: sprint.id }),
     ).rejects.toMatchObject({ status: 403 });
 
-    const movedIn = await updateTicket(backlogTicket.id, po.id, { sprintId: sprint.id });
-    expect(movedIn.sprintId).toBe(sprint.id);
-    expect(movedIn.status).toBe("TODO");
+    const movedInByLeader = await updateTicket(backlogTicket.id, leader.id, { sprintId: sprint.id });
+    expect(movedInByLeader.sprintId).toBe(sprint.id);
+    expect(movedInByLeader.status).toBe("TODO");
 
     await expect(
-      updateTicket(movedIn.id, dev.id, { sprintId: null }),
+      updateTicket(movedInByLeader.id, dev.id, { sprintId: null }),
     ).rejects.toMatchObject({ status: 403 });
 
-    const movedOut = await updateTicket(movedIn.id, po.id, { sprintId: null });
-    expect(movedOut.sprintId).toBeNull();
-    expect(movedOut.status).toBe("BACKLOG");
+    const movedOutByPo = await updateTicket(movedInByLeader.id, po.id, { sprintId: null });
+    expect(movedOutByPo.sprintId).toBeNull();
+    expect(movedOutByPo.status).toBe("BACKLOG");
+
+    const createdInActiveByLeader = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Ticket Leader thêm thẳng vào sprint đang chạy",
+      points: 2,
+      sprintId: sprint.id,
+    });
+    expect(createdInActiveByLeader.sprintId).toBe(sprint.id);
+    expect(createdInActiveByLeader.status).toBe("TODO");
   });
 
   it("xóa ticket: chỉ Leader/PO; ticket biến mất khỏi DB", async () => {

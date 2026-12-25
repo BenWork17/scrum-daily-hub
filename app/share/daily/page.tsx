@@ -46,9 +46,7 @@ export default async function DailySharePage({
     <main className="main" style={{ maxWidth: 1120, margin: "0 auto", padding: "24px 20px 48px" }}>
       <header className="page-head">
         <div>
-          <h1>
-            Daily · {data.projectName}
-          </h1>
+          <h1>Daily · {data.projectName}</h1>
           <p className="sub">
             {data.sprintName} · {data.dateLabel} · Chế độ chỉ xem cho Mentor
           </p>
@@ -98,13 +96,20 @@ export default async function DailySharePage({
           </div>
           {data.members.map((member) => (
             <div className="m-row" key={member.id}>
-              <div className="member">
-                <div className={`avatar ${member.roleTone}`}>{member.initials}</div>
-                <div className="member-meta">
-                  <div className="member-name">{member.name}</div>
-                  <div className="member-role">{member.roleLabel}</div>
-                  <div className={`checkin-chip${member.checkedInLabel ? " is-in" : ""}`}>
-                    {member.checkedInLabel ? `Đã check-in ${member.checkedInLabel}` : "Chưa check-in"}
+              <div>
+                <div className="member">
+                  <span className="avatar">{member.initials}</span>
+                  <div>
+                    <div className="member-name">{member.name}</div>
+                    <div className="member-meta">
+                      <span className={member.roleTone === "dev" ? "role" : `role ${member.roleTone}`}>
+                        {member.roleLabel}
+                      </span>
+                    </div>
+                    <div className="checkin" style={member.checkedInLabel ? undefined : { color: "var(--faint)" }}>
+                      <span className="dot" />
+                      {member.checkedInLabel ? `Đã check-in ${member.checkedInLabel}` : "Chưa check-in"}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -115,34 +120,45 @@ export default async function DailySharePage({
                 ) : (
                   member.done.map((item) => (
                     <div className="done-item" key={item.key}>
-                      <span className="done-dot" />
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="m8.5 12.2 2.4 2.4 4.6-5" />
+                      </svg>
                       <span>
-                        {item.code && <b>{item.code} </b>}
-                        {item.title}
+                        {item.title} {item.code && <span className="code">{item.code}</span>}
                       </span>
                     </div>
                   ))
                 )}
               </div>
 
-              <div className="todos">
+              <div className="commits">
                 {member.commitments.length === 0 ? (
                   <p className="empty">—</p>
                 ) : (
-                  member.commitments.map((c) => (
-                    <div className={`todo${c.status === "COMPLETED" ? " is-done" : ""}`} key={c.id}>
-                      <span className="todo-check" aria-hidden="true">
-                        {c.status === "COMPLETED" ? "✓" : ""}
-                      </span>
-                      <div className="todo-body">
-                        <span className="todo-title">
-                          {c.code && <b>{c.code} </b>}
-                          {c.title}
-                        </span>
-                        {c.targetTime && <span className="todo-time">Mục tiêu {c.targetTime}</span>}
+                  member.commitments.map((c) => {
+                    const done = c.status === "COMPLETED";
+                    return (
+                      <div className={`card commit${done ? " is-done" : ""}`} key={c.id}>
+                        <div className="commit-row">
+                          <span className="check" aria-hidden="true">
+                            {done && (
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="m5 12.5 4.5 4.5L19 7" />
+                              </svg>
+                            )}
+                          </span>
+                          <span className="t">{c.title}</span>
+                        </div>
+                        {(c.code || c.targetTime) && (
+                          <div className="meta">
+                            {c.code && <span className="code">{c.code}</span>}
+                            {c.targetTime && <span className="chip">{c.targetTime}</span>}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 

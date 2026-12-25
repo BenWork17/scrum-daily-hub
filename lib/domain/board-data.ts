@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { canManageSprintScope } from "@/lib/domain/rbac";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
 import { pad2, parseDate, scheduleOf, workingMinutesBetween } from "@/lib/working-time";
 
@@ -6,11 +7,20 @@ export type BoardTicket = {
   id: string;
   code: string;
   title: string;
+  description: string | null;
+  type: string;
+  status: string;
   points: number;
-  acPassed: number;
-  acTotal: number;
+  assigneeId: string | null;
   assigneeName: string | null;
   assigneeInitials: string | null;
+  targetDueDate: string | null;
+  sprintId: string | null;
+  prStatus: string | null;
+  prUrl: string | null;
+  acPassed: number;
+  acTotal: number;
+  acceptanceCriteria: { id: string; text: string; passed: boolean }[];
   prLabel: string | null;
   prTone: "indigo" | "emerald";
   prOverdue: boolean;
@@ -24,12 +34,16 @@ export type BoardColumn = {
 };
 
 export type BoardData = {
+  projectId: string;
+  sprintId: string;
   sprintName: string;
   rangeLabel: string;
   totalPoints: number;
   donePoints: number;
   openTickets: number;
   overduePr: number;
+  canAssignSprint: boolean;
+  members: { id: string; name: string }[];
   columns: BoardColumn[];
 };
 
@@ -59,15 +73,26 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
   const holidays = new Set(ctx.holidays);
   const schedule = scheduleOf(ctx.project);
 
-  const tickets = await prisma.ticket.findMany({
-    where: {
-      projectId: ctx.project.id,
-      sprintId: ctx.sprint.id,
-      status: { in: ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] },
-    },
-    include: { acceptanceCriteria: true, assignee: true },
-    orderBy: { code: "asc" },
-  });
+  const [tickets, members, canAssignSprint] = await Promise.all([
+    prisma.ticket.findMany({
+      where: {
+        projectId: ctx.project.id,
+        sprintId: ctx.sprint.id,
+        status: { in: ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] },
+      },
+      include: {
+        acceptanceCriteria: { orderBy: { order: "asc" } },
+        assignee: true,
+      },
+      orderBy: { code: "asc" },
+    }),
+    prisma.projectMember.findMany({
+      where: { projectId: ctx.project.id },
+      include: { user: true },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    }),
+    canManageSprintScope(ctx.userId, ctx.project.id),
+  ]);
 
   let overduePr = 0;
   const views: Record<string, BoardTicket[]> = { TODO: [], IN_PROGRESS: [], IN_REVIEW: [], DONE: [] };
@@ -98,11 +123,24 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
       id: ticket.id,
       code: ticket.code,
       title: ticket.title,
+      description: ticket.description,
+      type: ticket.type,
+      status: ticket.status,
       points: ticket.points,
-      acPassed,
-      acTotal,
+      assigneeId: ticket.assigneeId,
       assigneeName: ticket.assignee?.name ?? null,
       assigneeInitials: initialsOf(ticket.assignee?.name),
+      targetDueDate: ticket.targetDueDate,
+      sprintId: ticket.sprintId,
+      prStatus: ticket.prStatus,
+      prUrl: ticket.prUrl,
+      acPassed,
+      acTotal,
+      acceptanceCriteria: ticket.acceptanceCriteria.map((ac) => ({
+        id: ac.id,
+        text: ac.text,
+        passed: ac.passed,
+      })),
       prLabel,
       prTone,
       prOverdue,
@@ -116,12 +154,19 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
     .reduce((sum, ticket) => sum + ticket.points, 0);
 
   return {
+    projectId: ctx.project.id,
+    sprintId: ctx.sprint.id,
     sprintName: ctx.sprint.name,
     rangeLabel: rangeLabel(ctx.sprint.startDate, ctx.sprint.endDate),
     totalPoints,
     donePoints,
     openTickets: tickets.filter((ticket) => ticket.status !== "DONE").length,
     overduePr,
-    columns: COLUMN_DEFS.map((def) => ({ ...def, tickets: views[def.key] })),
+    canAssignSprint,
+    members: members.map((m) => ({ id: m.userId, name: m.user.name })),
+    columns: COLUMN_DEFS.map((def) => ({
+      ...def,
+      tickets: views[def.key] ?? [],
+    })),
   };
 }

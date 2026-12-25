@@ -12,3 +12,6 @@ next-env.d.ts
 .figma/
 coverage/
 .vercel/
+
+.vercel
+.env*

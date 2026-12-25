@@ -1,5 +1,10 @@
 import { prisma } from "@/lib/prisma";
-import { canManageDaily, SPRINT_ROLE_QA, SPRINT_ROLE_SM } from "@/lib/domain/rbac";
+import {
+  canManageDaily,
+  canManageSprintScope,
+  SPRINT_ROLE_QA,
+  SPRINT_ROLE_SM,
+} from "@/lib/domain/rbac";
 import { runDayRollover } from "@/lib/domain/rollover";
 import { roleLabelFor, type WorkspaceContext } from "@/lib/domain/workspace";
 import {
@@ -22,6 +27,7 @@ export type DailyRisk = {
   title: string;
   mitigationPlan: string;
   levelLabel: string;
+  canClose: boolean;
 };
 
 export type DailyIssue = {
@@ -34,6 +40,7 @@ export type DailyIssue = {
   rootCause: string | null;
   needsRootCause: boolean;
   canEditRootCause: boolean;
+  canResolve: boolean;
   actionPlan: string | null;
 };
 
@@ -77,6 +84,8 @@ export type DailyBoardData = {
   isToday: boolean;
   currentUserId: string;
   canManage: boolean;
+  canSelfAdd: boolean;
+  canCreateBoardTask: boolean;
   isLeader: boolean;
   shareToken: string | null;
   stats: {
@@ -88,6 +97,7 @@ export type DailyBoardData = {
   };
   members: DailyMember[];
   membersForSelect: { id: string; name: string }[];
+  sprintTickets: { id: string; code: string; title: string; assigneeId: string | null }[];
   parking: { id: string; title: string; participants: string | null }[];
   rolloverCreated: number;
 };
@@ -189,59 +199,95 @@ export async function getDailyBoardData(
   }
 
   const previousDay = previousWorkingDay(targetDate, holidays);
-  const [entries, roleRows, doneTickets, previousDoneCommitments, issues, parking, allMembers, membership] =
-    await Promise.all([
-      session
-        ? prisma.dailyEntry.findMany({
-            where: { sessionId: session.id },
-            include: {
-              commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
-              risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
-            },
-          })
-        : Promise.resolve([]),
-      prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
-      prisma.ticket.findMany({
-        where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
-        select: { id: true, code: true, title: true, assigneeId: true },
-        orderBy: { code: "asc" },
-      }),
-      prisma.dailyCommitment.findMany({
-        where: {
-          workDate: previousDay,
-          status: "COMPLETED",
-          ownerId: { in: memberIds },
-          dailyEntry: { session: { sprint: { projectId: project.id } } },
-        },
-        include: { ticket: true },
-        orderBy: { createdAt: "asc" },
-      }),
-      prisma.issue.findMany({
-        where: {
-          sprintId: sprint.id,
-          ownerId: { in: memberIds },
-          status: { in: ["OPEN", "IN_PROGRESS", "TEAM_ALERT", "ESCALATED_TO_MENTOR"] },
-        },
-        include: { helper: true },
-        orderBy: { occurredAt: "asc" },
-      }),
-      session
-        ? prisma.parkingLotItem.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } })
-        : Promise.resolve([]),
-      prisma.projectMember.findMany({
-        where: { projectId: project.id },
-        include: { user: true },
-        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-      }),
-      prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: project.id, userId: user.userId } },
-      }),
-    ]);
+  const [
+    entries,
+    roleRows,
+    doneTickets,
+    openSprintTickets,
+    openSprintRisks,
+    previousDoneCommitments,
+    issues,
+    parking,
+    allMembers,
+    membership,
+  ] = await Promise.all([
+    session
+      ? prisma.dailyEntry.findMany({
+          where: { sessionId: session.id },
+          include: {
+            commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
+            risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
+          },
+        })
+      : Promise.resolve([]),
+    prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
+    prisma.ticket.findMany({
+      where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
+      select: { id: true, code: true, title: true, assigneeId: true },
+      orderBy: { code: "asc" },
+    }),
+    isToday
+      ? prisma.ticket.findMany({
+          where: {
+            projectId: project.id,
+            sprintId: sprint.id,
+            status: { in: ["TODO", "IN_PROGRESS", "IN_REVIEW"] },
+          },
+          select: { id: true, code: true, title: true, assigneeId: true },
+          orderBy: { code: "asc" },
+        })
+      : Promise.resolve([]),
+    isToday
+      ? prisma.risk.findMany({
+          where: { sprintId: sprint.id, ownerId: { in: memberIds }, status: "OPEN" },
+          orderBy: { createdAt: "asc" },
+        })
+      : Promise.resolve([]),
+    prisma.dailyCommitment.findMany({
+      where: {
+        workDate: previousDay,
+        status: "COMPLETED",
+        ownerId: { in: memberIds },
+        dailyEntry: { session: { sprint: { projectId: project.id } } },
+      },
+      include: { ticket: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.issue.findMany({
+      where: {
+        sprintId: sprint.id,
+        ownerId: { in: memberIds },
+        status: { in: ["OPEN", "IN_PROGRESS", "TEAM_ALERT", "ESCALATED_TO_MENTOR"] },
+      },
+      include: { helper: true },
+      orderBy: { occurredAt: "asc" },
+    }),
+    session
+      ? prisma.parkingLotItem.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } })
+      : Promise.resolve([]),
+    prisma.projectMember.findMany({
+      where: { projectId: project.id },
+      include: { user: true },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    }),
+    prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: user.userId } },
+    }),
+  ]);
 
   const isLeader = !readOnly && membership?.role === "LEADER";
-  const canManage = !readOnly && membership && isToday
-    ? await canManageDaily(user.userId, project.id, sprint.id)
-    : false;
+  const canManage =
+    !readOnly && membership && isToday
+      ? await canManageDaily(user.userId, project.id, sprint.id)
+      : false;
+  const canCreateBoardTask =
+    !readOnly && membership && isToday
+      ? await canManageSprintScope(user.userId, project.id)
+      : false;
+  const canSelfAdd =
+    !readOnly &&
+    isToday &&
+    Boolean(membership && (membership.role === "LEADER" || membership.role === "DEVELOPER"));
 
   const rolesByMember = new Map<string, string[]>();
   for (const row of roleRows) {
@@ -288,11 +334,15 @@ export async function getDailyBoardData(
       };
     });
 
-    const risks: DailyRisk[] = (entry?.risks ?? []).map((risk) => ({
+    const memberRisksSource = isToday
+      ? openSprintRisks.filter((risk) => risk.ownerId === member.userId)
+      : (entry?.risks ?? []);
+    const risks: DailyRisk[] = memberRisksSource.map((risk) => ({
       id: risk.id,
       title: risk.title,
       mitigationPlan: risk.mitigationPlan,
       levelLabel: LEVEL_LABELS[risk.probability] ?? "Trung bình",
+      canClose: isToday && (risk.ownerId === user.userId || canManage),
     }));
 
     const memberIssues: DailyIssue[] = issues
@@ -303,6 +353,7 @@ export async function getDailyBoardData(
         const autoIssue =
           issue.originType === "AUTO_OVERDUE_COMMITMENT" || issue.originType === "AUTO_OVERDUE_TICKET";
         const needsRootCause = autoIssue && !issue.rootCause;
+        const canTouch = isToday && (issue.ownerId === user.userId || issue.helperId === user.userId || canManage);
         return {
           id: issue.id,
           title: displayTitle,
@@ -312,7 +363,8 @@ export async function getDailyBoardData(
           helperName: issue.helper?.name ?? null,
           rootCause: issue.rootCause,
           needsRootCause,
-          canEditRootCause: isToday && needsRootCause && (issue.ownerId === user.userId || canManage),
+          canEditRootCause: needsRootCause && canTouch,
+          canResolve: canTouch,
           actionPlan: issue.actionPlan,
         };
       });
@@ -348,6 +400,8 @@ export async function getDailyBoardData(
     isToday,
     currentUserId: user.userId,
     canManage,
+    canSelfAdd,
+    canCreateBoardTask,
     isLeader,
     shareToken: isLeader ? createDailyShareToken(project.id) : null,
     stats: {
@@ -359,6 +413,7 @@ export async function getDailyBoardData(
     },
     members,
     membersForSelect: allMembers.map((m) => ({ id: m.userId, name: m.user.name })),
+    sprintTickets: openSprintTickets,
     parking: parking.map((item) => ({
       id: item.id,
       title: item.title,

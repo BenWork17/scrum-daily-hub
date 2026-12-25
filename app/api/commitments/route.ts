@@ -11,6 +11,8 @@ export async function POST(request: Request) {
       ownerId?: string;
       title?: string | null;
       targetTime?: string | null;
+      ticketId?: string | null;
+      createBoardTask?: boolean;
     }>(request);
     if (!body.projectId || !body.ownerId) {
       return NextResponse.json({ error: "Thiếu dự án hoặc thành viên." }, { status: 400 });
@@ -22,8 +24,14 @@ export async function POST(request: Request) {
       ownerId: body.ownerId,
       title: body.title,
       targetTime: body.targetTime,
+      ticketId: body.ticketId,
+      createBoardTask: Boolean(body.createBoardTask),
     });
-    return NextResponse.json({ ok: true, commitmentId: commitment.id });
+    return NextResponse.json({
+      ok: true,
+      commitmentId: commitment.id,
+      ticketId: commitment.ticketId,
+    });
   } catch (error) {
     return apiError(error);
   }

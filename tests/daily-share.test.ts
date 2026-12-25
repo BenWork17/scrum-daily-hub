@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { createCommitment } from "@/lib/domain/commitments";
 import { getDailyBoardData, getDailyShareBoardData } from "@/lib/domain/daily-data";
 import {
   createDailyShareToken,
@@ -6,6 +8,7 @@ import {
   isValidDateParam,
   verifyDailyShareToken,
 } from "@/lib/domain/daily-share";
+import { createRisk, updateRiskStatus } from "@/lib/domain/risks";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
 import { createBaseProject, resetDatabase } from "./helpers";
 
@@ -90,5 +93,36 @@ describe("daily share & mentor summary", () => {
     expect(shared?.isLeader).toBe(false);
     expect(shared?.canManage).toBe(false);
     expect(shared?.shareToken).toBeNull();
+  });
+
+  it("syncs Daily commitment to Sprint Board when createBoardTask=true and supports closing risks", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+
+    const commitment = await createCommitment({
+      projectId: project.id,
+      actorId: leader.id,
+      ownerId: dev.id,
+      title: "Hoàn thành màn hình báo cáo",
+      createBoardTask: true,
+    });
+    expect(commitment.ticketId).toBeTruthy();
+
+    const boardTicket = await prisma.ticket.findUnique({ where: { id: commitment.ticketId! } });
+    expect(boardTicket).not.toBeNull();
+    expect(boardTicket?.sprintId).toBe(sprint.id);
+    expect(boardTicket?.assigneeId).toBe(dev.id);
+    expect(boardTicket?.status).toBe("TODO");
+
+    const risk = await createRisk({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ownerId: dev.id,
+      title: "Chậm API bên thứ 3",
+      mitigationPlan: "Chuẩn bị mock trước",
+    });
+
+    const closed = await updateRiskStatus(risk.id, dev.id, "MITIGATED");
+    expect(closed.status).toBe("MITIGATED");
   });
 });
