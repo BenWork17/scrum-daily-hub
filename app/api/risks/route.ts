@@ -10,6 +10,8 @@ export async function POST(request: Request) {
       projectId?: string;
       sprintId?: string | null;
       ownerId?: string | null;
+      ticketId?: string | null;
+      commitmentId?: string | null;
       title?: string | null;
       mitigationPlan?: string | null;
       probability?: string | null;
@@ -24,6 +26,8 @@ export async function POST(request: Request) {
       sprintId: body.sprintId ?? null,
       actorId: user.id,
       ownerId: body.ownerId,
+      ticketId: body.ticketId ?? null,
+      commitmentId: body.commitmentId ?? null,
       title: body.title,
       mitigationPlan: body.mitigationPlan,
       probability: body.probability,

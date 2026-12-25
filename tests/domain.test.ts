@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { materializeRisk } from "@/lib/domain/issues";
+import { createUnplannedIssue, materializeRisk } from "@/lib/domain/issues";
+import { createRisk } from "@/lib/domain/risks";
 import { runDayRollover } from "@/lib/domain/rollover";
 import { createTicket, updateTicket } from "@/lib/domain/tickets";
 import { createBaseProject, resetDatabase } from "./helpers";
@@ -56,6 +57,85 @@ describe("Rollover qua ngày", () => {
       where: { projectId_workDate: { projectId: project.id, workDate: "2026-01-07" } },
     });
     expect(run?.createdIssuesCount).toBe(1);
+  });
+
+  it("cam kết quá giờ mục tiêu ngay trong ngày tự động nhảy sang Issue (giữ liên kết Task)", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const ticket = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "API thanh toán",
+      type: "TASK",
+      points: 2,
+      sprintId: sprint.id,
+      assigneeId: dev.id,
+    });
+    const session = await prisma.dailySession.create({
+      data: { sprintId: sprint.id, date: "2026-01-07" },
+    });
+    const entry = await prisma.dailyEntry.create({
+      data: { sessionId: session.id, memberId: dev.id },
+    });
+    const missedToday = await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: entry.id,
+        ticketId: ticket.id,
+        ownerId: dev.id,
+        workDate: "2026-01-07",
+        title: "Xong webhook thanh toán",
+        targetTime: "15:00",
+        status: "PLANNED",
+      },
+    });
+    const stillInTime = await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: entry.id,
+        ownerId: dev.id,
+        workDate: "2026-01-07",
+        title: "Viết test cuối ngày",
+        targetTime: "17:00",
+        status: "PLANNED",
+      },
+    });
+
+    // 15:10 giờ Việt Nam (+07:00)
+    const now1510 = new Date("2026-01-07T15:10:00+07:00");
+    const res = await runDayRollover(project.id, "2026-01-07", now1510);
+    expect(res.createdIssues).toBe(1);
+
+    const updatedMissed = await prisma.dailyCommitment.findUnique({ where: { id: missedToday.id } });
+    const updatedOk = await prisma.dailyCommitment.findUnique({ where: { id: stillInTime.id } });
+    expect(updatedMissed?.status).toBe("MISSED_CARRIED_OVER");
+    expect(updatedOk?.status).toBe("PLANNED");
+
+    const issues = await prisma.issue.findMany({ where: { sourceCommitmentId: missedToday.id } });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].ticketId).toBe(ticket.id);
+    expect(issues[0].title).toContain("15:00 hôm nay");
+
+    // Báo rủi ro gắn với cam kết -> tự kế thừa ticketId; tạo Issue gắn trực tiếp với Task
+    const risk = await createRisk({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ownerId: dev.id,
+      commitmentId: missedToday.id,
+      title: "Sandbox đối tác không ổn định",
+      mitigationPlan: "Báo Tech Lead dùng mock trước",
+    });
+    expect(risk.commitmentId).toBe(missedToday.id);
+    expect(risk.ticketId).toBe(ticket.id);
+
+    const linkedIssue = await createUnplannedIssue({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ownerId: dev.id,
+      ticketId: ticket.id,
+      title: "Lỗi ký HMAC webhook",
+      severity: "BLOCKER",
+    });
+    expect(linkedIssue.ticketId).toBe(ticket.id);
   });
 });
 

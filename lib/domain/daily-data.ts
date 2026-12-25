@@ -27,6 +27,8 @@ export type DailyRisk = {
   title: string;
   mitigationPlan: string;
   levelLabel: string;
+  ticketCode: string | null;
+  commitmentTitle: string | null;
   canClose: boolean;
 };
 
@@ -35,6 +37,7 @@ export type DailyIssue = {
   title: string;
   originType: string;
   severity: string;
+  ticketCode: string | null;
   chips: DailyChip[];
   helperName: string | null;
   rootCause: string | null;
@@ -46,6 +49,7 @@ export type DailyIssue = {
 
 export type DailyCommitment = {
   id: string;
+  ticketId: string | null;
   title: string;
   code: string | null;
   targetTime: string | null;
@@ -112,12 +116,21 @@ function initialsOf(name: string): string {
 }
 
 export function splitOverdueTitle(title: string): { displayTitle: string; overdueLabel: string | null } {
-  const match = /^\[Quá hạn từ (\d{4}-\d{2}-\d{2})\]\s*(.*)$/.exec(title);
-  if (!match) return { displayTitle: title, overdueLabel: null };
-  return {
-    displayTitle: match[2] || title,
-    overdueLabel: `${match[1].slice(8, 10)}/${match[1].slice(5, 7)}`,
-  };
+  const byDate = /^\[Quá hạn từ (\d{4}-\d{2}-\d{2})\]\s*(.*)$/.exec(title);
+  if (byDate) {
+    return {
+      displayTitle: byDate[2] || title,
+      overdueLabel: `${byDate[1].slice(8, 10)}/${byDate[1].slice(5, 7)}`,
+    };
+  }
+  const byTime = /^\[Quá hạn (\d{2}:\d{2}) hôm nay\]\s*(.*)$/.exec(title);
+  if (byTime) {
+    return {
+      displayTitle: byTime[2] || title,
+      overdueLabel: `${byTime[1]} hôm nay`,
+    };
+  }
+  return { displayTitle: title, overdueLabel: null };
 }
 
 export function issueChips(
@@ -216,7 +229,11 @@ export async function getDailyBoardData(
           where: { sessionId: session.id },
           include: {
             commitments: { include: { ticket: true }, orderBy: { createdAt: "asc" } },
-            risks: { where: { status: "OPEN" }, orderBy: { createdAt: "asc" } },
+            risks: {
+              where: { status: "OPEN" },
+              include: { ticket: { select: { code: true } }, commitment: { select: { title: true } } },
+              orderBy: { createdAt: "asc" },
+            },
           },
         })
       : Promise.resolve([]),
@@ -240,6 +257,7 @@ export async function getDailyBoardData(
     isToday
       ? prisma.risk.findMany({
           where: { sprintId: sprint.id, ownerId: { in: memberIds }, status: "OPEN" },
+          include: { ticket: { select: { code: true } }, commitment: { select: { title: true } } },
           orderBy: { createdAt: "asc" },
         })
       : Promise.resolve([]),
@@ -259,7 +277,7 @@ export async function getDailyBoardData(
         ownerId: { in: memberIds },
         status: { in: ["OPEN", "IN_PROGRESS", "TEAM_ALERT", "ESCALATED_TO_MENTOR"] },
       },
-      include: { helper: true },
+      include: { helper: true, ticket: { select: { code: true } } },
       orderBy: { occurredAt: "asc" },
     }),
     session
@@ -324,6 +342,7 @@ export async function getDailyBoardData(
       const canChange = isToday && (member.userId === user.userId || canManage);
       return {
         id: commitment.id,
+        ticketId: commitment.ticketId,
         title: commitment.title,
         code: commitment.ticket?.code ?? null,
         targetTime: commitment.targetTime,
@@ -342,6 +361,8 @@ export async function getDailyBoardData(
       title: risk.title,
       mitigationPlan: risk.mitigationPlan,
       levelLabel: LEVEL_LABELS[risk.probability] ?? "Trung bình",
+      ticketCode: risk.ticket?.code ?? null,
+      commitmentTitle: risk.commitment?.title ?? null,
       canClose: isToday && (risk.ownerId === user.userId || canManage),
     }));
 
@@ -359,6 +380,7 @@ export async function getDailyBoardData(
           title: displayTitle,
           originType: issue.originType,
           severity: issue.severity,
+          ticketCode: issue.ticket?.code ?? null,
           chips: issueChips(issue, minutes),
           helperName: issue.helper?.name ?? null,
           rootCause: issue.rootCause,

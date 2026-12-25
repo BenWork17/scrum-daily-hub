@@ -481,10 +481,17 @@ export async function importExcelWorkbook(input: {
       throw new DomainError("File cần có ít nhất 1 sheet tên RuiRo hoặc VanDe", 400);
     }
 
+    const projectTickets = await prisma.ticket.findMany({
+      where: { projectId: project.id },
+      select: { id: true, code: true },
+    });
+    const ticketByCode = new Map(projectTickets.map((t) => [t.code.toUpperCase(), t.id]));
+
     type PreparedRisk = {
       title: string;
       mitigationPlan: string;
       ownerId: string;
+      ticketId: string | null;
       probability: string;
       impact: string;
       triggerCondition: string | null;
@@ -492,6 +499,7 @@ export async function importExcelWorkbook(input: {
     type PreparedIssue = {
       title: string;
       ownerId: string;
+      ticketId: string | null;
       severity: string;
       helperId: string | null;
       rootCause: string | null;
@@ -505,7 +513,7 @@ export async function importExcelWorkbook(input: {
       const maxRow = Math.min(riskSheet.rowCount, MAX_ROWS_PER_SHEET + 1);
       for (let r = 2; r <= maxRow; r++) {
         const row = riskSheet.getRow(r);
-        if (isRowEmpty(row, 6)) continue;
+        if (isRowEmpty(row, 7)) continue;
 
         const title = cellToString(row.getCell(1));
         if (isExampleValue(title)) {
@@ -517,6 +525,7 @@ export async function importExcelWorkbook(input: {
         const probRaw = cellToString(row.getCell(4));
         const impactRaw = cellToString(row.getCell(5));
         const trigger = cellToString(row.getCell(6)) || null;
+        const ticketCodeRaw = cellToString(row.getCell(7)).toUpperCase();
 
         const errors: string[] = [];
         if (!title) errors.push("Thiếu Tiêu đề rủi ro");
@@ -534,6 +543,13 @@ export async function importExcelWorkbook(input: {
         const impact = parseLevel(impactRaw);
         if (!impact) errors.push(`Ảnh hưởng "${impactRaw}" không hợp lệ (LOW/MEDIUM/HIGH)`);
 
+        let ticketId: string | null = null;
+        if (ticketCodeRaw) {
+          const found = ticketByCode.get(ticketCodeRaw);
+          if (!found) errors.push(`Không tìm thấy mã Ticket "${ticketCodeRaw}"`);
+          else ticketId = found;
+        }
+
         if (errors.length > 0) {
           rows.push({
             sheet: riskSheet.name,
@@ -547,13 +563,14 @@ export async function importExcelWorkbook(input: {
             sheet: riskSheet.name,
             rowNumber: r,
             status: "valid",
-            summary: `[Rủi ro] ${title}`,
+            summary: `[Rủi ro${ticketCodeRaw ? ` · ${ticketCodeRaw}` : ""}] ${title}`,
             detail: `${prob}/${impact} · Phòng ngừa: ${mitigation.slice(0, 60)}`,
           });
           validRisks.push({
             title,
             mitigationPlan: mitigation,
             ownerId,
+            ticketId,
             probability: prob!,
             impact: impact!,
             triggerCondition: trigger,
@@ -566,7 +583,7 @@ export async function importExcelWorkbook(input: {
       const maxRow = Math.min(issueSheet.rowCount, MAX_ROWS_PER_SHEET + 1);
       for (let r = 2; r <= maxRow; r++) {
         const row = issueSheet.getRow(r);
-        if (isRowEmpty(row, 6)) continue;
+        if (isRowEmpty(row, 7)) continue;
 
         const title = cellToString(row.getCell(1));
         if (isExampleValue(title)) {
@@ -578,6 +595,7 @@ export async function importExcelWorkbook(input: {
         const helperRaw = cellToString(row.getCell(4));
         const rootCause = cellToString(row.getCell(5)) || null;
         const actionPlan = cellToString(row.getCell(6)) || null;
+        const ticketCodeRaw = cellToString(row.getCell(7)).toUpperCase();
 
         const errors: string[] = [];
         if (!title) errors.push("Thiếu Tiêu đề vấn đề");
@@ -599,6 +617,13 @@ export async function importExcelWorkbook(input: {
           else helperId = matched.userId;
         }
 
+        let ticketId: string | null = null;
+        if (ticketCodeRaw) {
+          const found = ticketByCode.get(ticketCodeRaw);
+          if (!found) errors.push(`Không tìm thấy mã Ticket "${ticketCodeRaw}"`);
+          else ticketId = found;
+        }
+
         if (errors.length > 0) {
           rows.push({
             sheet: issueSheet.name,
@@ -612,12 +637,13 @@ export async function importExcelWorkbook(input: {
             sheet: issueSheet.name,
             rowNumber: r,
             status: "valid",
-            summary: `[Vấn đề · ${severity}] ${title}`,
+            summary: `[Vấn đề · ${severity}${ticketCodeRaw ? ` · ${ticketCodeRaw}` : ""}] ${title}`,
             detail: actionPlan ? `Khắc phục: ${actionPlan.slice(0, 60)}` : undefined,
           });
           validIssues.push({
             title,
             ownerId,
+            ticketId,
             severity: severity!,
             helperId,
             rootCause,

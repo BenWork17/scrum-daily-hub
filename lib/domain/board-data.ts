@@ -44,6 +44,7 @@ export type BoardData = {
   openTickets: number;
   overduePr: number;
   canAssignSprint: boolean;
+  currentUserId: string;
   members: { id: string; name: string }[];
   columns: BoardColumn[];
 };
@@ -165,6 +166,7 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
     openTickets: tickets.filter((ticket) => ticket.status !== "DONE").length,
     overduePr,
     canAssignSprint,
+    currentUserId: ctx.userId,
     members: members.map((m) => ({ id: m.userId, name: m.user.name })),
     columns: COLUMN_DEFS.map((def) => ({
       ...def,

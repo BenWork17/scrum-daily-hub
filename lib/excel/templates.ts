@@ -255,6 +255,7 @@ export async function generateExcelTemplate(
       { header: "Xác suất", key: "prob", width: 14 },
       { header: "Ảnh hưởng", key: "impact", width: 14 },
       { header: "Điều kiện kích hoạt", key: "trigger", width: 32 },
+      { header: "Mã Ticket liên quan", key: "ticket", width: 20 },
     ];
     styleHeaderRow(riskSheet);
     const rr1 = riskSheet.addRow({
@@ -264,11 +265,13 @@ export async function generateExcelTemplate(
       prob: "MEDIUM",
       impact: "HIGH",
       trigger: "Sandbox trả lỗi 503 liên tục > 15 phút",
+      ticket: ticketCodes[0] ?? "",
     });
     styleExampleRow(rr1);
     addDropdownFromLookup(riskSheet, "C", "A", cMembersAll, true);
     addDropdownFromLookup(riskSheet, "D", "G", cLevels, true);
     addDropdownFromLookup(riskSheet, "E", "G", cLevels, true);
+    addDropdownFromLookup(riskSheet, "G", "D", cTicketCodes, true);
 
     const issueSheet = wb.addWorksheet("VanDe");
     issueSheet.columns = [
@@ -278,6 +281,7 @@ export async function generateExcelTemplate(
       { header: "Người hỗ trợ", key: "helper", width: 22 },
       { header: "Nguyên nhân gốc", key: "rootCause", width: 34 },
       { header: "Hành động khắc phục", key: "actionPlan", width: 36 },
+      { header: "Mã Ticket liên quan", key: "ticket", width: 20 },
     ];
     styleHeaderRow(issueSheet);
     const ir1 = issueSheet.addRow({
@@ -287,17 +291,19 @@ export async function generateExcelTemplate(
       helper: sampleHelper,
       rootCause: "Thiếu domain preview trong danh sách allowed origins",
       actionPlan: "Bổ sung domain vào biến môi trường và redeploy",
+      ticket: ticketCodes[0] ?? "",
     });
     styleExampleRow(ir1);
     addDropdownFromLookup(issueSheet, "B", "A", cMembersAll, true);
     addDropdownFromLookup(issueSheet, "C", "H", cSeverities, true);
     addDropdownFromLookup(issueSheet, "D", "A", cMembersAll, true);
+    addDropdownFromLookup(issueSheet, "G", "D", cTicketCodes, true);
 
     addInstructionsSheet(wb, EXCEL_KIND_META.risks.label, project.name, [
-      "File gồm 2 sheet: RuiRo (chưa xảy ra) và VanDe (đã xảy ra). Anh có thể điền 1 sheet hoặc cả 2 sheet.",
-      "Sheet RuiRo bắt buộc: Tiêu đề rủi ro và Kế hoạch phòng ngừa. Xác suất / Ảnh hưởng nhận LOW, MEDIUM, HIGH (hoặc Thấp, Trung bình, Cao).",
+      "File gồm 2 sheet: RuiRo (báo sớm cho Tech Lead khi nhận việc) và VanDe (gắn Task liên quan hoặc lỗi phát sinh).",
+      "Sheet RuiRo bắt buộc: Tiêu đề rủi ro và Kế hoạch phòng ngừa. Xác suất / Ảnh hưởng nhận LOW, MEDIUM, HIGH.",
       "Sheet VanDe bắt buộc: Tiêu đề vấn đề. Mức độ nhận MINOR, MAJOR hoặc BLOCKER.",
-      "Nếu để trống Người phụ trách / Người gặp vấn đề, hệ thống mặc định gán cho người thực hiện upload.",
+      "Cột Mã Ticket liên quan (tuỳ chọn): chọn mã Task (vd SDH-01) để gắn trực tiếp vào công việc đang làm.",
     ]);
   } else if (kind === "sprints") {
     const sheet = wb.addWorksheet("Sprints");

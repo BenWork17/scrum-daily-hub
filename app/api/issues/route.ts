@@ -10,6 +10,7 @@ export async function POST(request: Request) {
       projectId?: string;
       sprintId?: string | null;
       ownerId?: string | null;
+      ticketId?: string | null;
       title?: string | null;
       severity?: string | null;
       helperId?: string | null;
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
       sprintId: body.sprintId ?? null,
       actorId: user.id,
       ownerId: body.ownerId,
+      ticketId: body.ticketId ?? null,
       title: body.title,
       severity: body.severity,
       helperId: body.helperId ?? null,

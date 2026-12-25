@@ -5,23 +5,37 @@ import { useRouter } from "next/navigation";
 import { showToast } from "@/lib/client-toast";
 
 type Member = { id: string; name: string };
+type TicketOption = { id: string; code: string; title: string };
 
 export function ReportDialog({
   projectId,
   sprintId,
   members,
   currentUserId,
+  tickets = [],
+  defaultKind = "risk",
+  defaultOwnerId,
+  defaultTicketId,
+  defaultCommitmentId,
+  contextLabel,
   onClose,
 }: {
   projectId: string;
   sprintId: string;
   members: Member[];
   currentUserId: string;
+  tickets?: TicketOption[];
+  defaultKind?: "issue" | "risk";
+  defaultOwnerId?: string | null;
+  defaultTicketId?: string | null;
+  defaultCommitmentId?: string | null;
+  contextLabel?: string | null;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<"issue" | "risk">("issue");
+  const [kind, setKind] = useState<"issue" | "risk">(defaultKind);
   const [title, setTitle] = useState("");
-  const [ownerId, setOwnerId] = useState(currentUserId);
+  const [ownerId, setOwnerId] = useState(defaultOwnerId || currentUserId);
+  const [ticketId, setTicketId] = useState(defaultTicketId || "");
   const [severity, setSeverity] = useState("MAJOR");
   const [helperId, setHelperId] = useState("");
   const [actionPlan, setActionPlan] = useState("");
@@ -50,7 +64,7 @@ export function ReportDialog({
       return;
     }
     if (kind === "risk" && !mitigationPlan.trim()) {
-      setError("Cần nhập kế hoạch phòng ngừa cho rủi ro.");
+      setError("Cần nhập kế hoạch phòng ngừa hoặc đề xuất cho Tech Lead.");
       return;
     }
     setSaving(true);
@@ -62,6 +76,7 @@ export function ReportDialog({
               projectId,
               sprintId,
               ownerId,
+              ticketId: ticketId || null,
               title,
               severity,
               helperId: helperId || null,
@@ -72,6 +87,8 @@ export function ReportDialog({
               projectId,
               sprintId,
               ownerId,
+              ticketId: ticketId || null,
+              commitmentId: defaultCommitmentId || null,
               title,
               mitigationPlan,
               probability,
@@ -85,7 +102,7 @@ export function ReportDialog({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error ?? "Không khai báo được.");
-      showToast(kind === "issue" ? "Đã khai báo vấn đề." : "Đã khai báo rủi ro.");
+      showToast(kind === "issue" ? "Đã tạo Issue gắn với công việc." : "Đã báo rủi ro cho Tech Lead.");
       onClose();
       router.refresh();
     } catch (err) {
@@ -106,8 +123,14 @@ export function ReportDialog({
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="report-dialog-title">
         <div className="dialog-head">
           <div>
-            <h2 id="report-dialog-title">Khai báo mới</h2>
-            <p className="dialog-sub">Chọn đúng bản chất: vấn đề đã xảy ra hay rủi ro chưa xảy ra.</p>
+            <h2 id="report-dialog-title">
+              {kind === "risk" ? "Báo rủi ro cho Tech Lead" : "Tạo Vấn đề (Issue)"}
+            </h2>
+            <p className="dialog-sub">
+              {contextLabel
+                ? `Liên quan tới: ${contextLabel}`
+                : "Rủi ro: báo sớm khi nhận việc. Issue: tạo theo Task liên quan hoặc khi cam kết quá hạn."}
+            </p>
           </div>
           <button className="dialog-close" type="button" aria-label="Đóng" onClick={onClose}>
             ×
@@ -119,23 +142,23 @@ export function ReportDialog({
             <button
               type="button"
               className="choice"
-              aria-pressed={kind === "issue"}
-              onClick={() => setKind("issue")}
-            >
-              <span>
-                <strong>Vấn đề</strong>
-                <span>Đã xảy ra, đang chặn tiến độ</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="choice"
               aria-pressed={kind === "risk"}
               onClick={() => setKind("risk")}
             >
               <span>
                 <strong>Rủi ro</strong>
-                <span>Chưa xảy ra, có thể xảy ra</span>
+                <span>Nhận việc thấy nguy cơ, báo sớm Tech Lead</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="choice"
+              aria-pressed={kind === "issue"}
+              onClick={() => setKind("issue")}
+            >
+              <span>
+                <strong>Vấn đề (Issue)</strong>
+                <span>Đã xảy ra trên Task / đang chặn tiến độ</span>
               </span>
             </button>
           </div>
@@ -145,10 +168,28 @@ export function ReportDialog({
             <input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder={kind === "issue" ? "Ví dụ: API dev trả 500 khi tạo Issue" : "Ví dụ: Thư viện OAuth chưa quen"}
+              placeholder={
+                kind === "issue"
+                  ? "Ví dụ: API thanh toán trả 500 chặn hoàn thành task"
+                  : "Ví dụ: Chưa có tài liệu API nên dễ trễ mốc 16:00"
+              }
               required
             />
           </label>
+
+          {tickets.length > 0 && (
+            <label className="field">
+              <span>Task / Ticket liên quan (tuỳ chọn)</span>
+              <select value={ticketId} onChange={(event) => setTicketId(event.target.value)}>
+                <option value="">Không gắn Task cụ thể</option>
+                {tickets.map((ticket) => (
+                  <option key={ticket.id} value={ticket.id}>
+                    {ticket.code} · {ticket.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <div className="inline-field">
             <label className="field">
@@ -231,11 +272,11 @@ export function ReportDialog({
                 </label>
               </div>
               <label className="field">
-                <span>Kế hoạch phòng ngừa (bắt buộc)</span>
+                <span>Kế hoạch phòng ngừa / Đề xuất Tech Lead (bắt buộc)</span>
                 <textarea
                   value={mitigationPlan}
                   onChange={(event) => setMitigationPlan(event.target.value)}
-                  placeholder="Ví dụ: dùng tài liệu mẫu và pair với Minh trong buổi sáng"
+                  placeholder="Ví dụ: cần Tech Lead chốt giúp spec trước 11h hoặc dùng mock tạm"
                   required
                 />
               </label>
@@ -253,7 +294,7 @@ export function ReportDialog({
               Hủy
             </button>
             <button className="btn primary" type="submit" disabled={saving}>
-              {saving ? "Đang lưu…" : kind === "issue" ? "Khai báo vấn đề" : "Khai báo rủi ro"}
+              {saving ? "Đang lưu…" : kind === "issue" ? "Tạo Issue" : "Báo rủi ro"}
             </button>
           </div>
         </form>

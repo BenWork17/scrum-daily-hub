@@ -170,6 +170,7 @@ export default async function DailySharePage({
                     <div className="card risk" key={risk.id}>
                       <div className="card-top">
                         <span className="chip amber">{risk.levelLabel}</span>
+                        {risk.ticketCode && <span className="code">{risk.ticketCode}</span>}
                       </div>
                       <p className="t">{risk.title}</p>
                       <p className="mit">{risk.mitigationPlan}</p>
@@ -185,6 +186,7 @@ export default async function DailySharePage({
                   member.issues.map((issue) => (
                     <div className="card issue" key={issue.id}>
                       <div className="card-top">
+                        {issue.ticketCode && <span className="code">{issue.ticketCode}</span>}
                         {issue.chips.map((chip, idx) => (
                           <span
                             key={`${issue.id}-chip-${idx}`}

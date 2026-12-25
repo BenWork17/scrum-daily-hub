@@ -25,6 +25,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { TicketDialog } from "@/components/TicketDialog";
+import { ReportDialog } from "@/components/ReportDialog";
 import { showToast } from "@/lib/client-toast";
 import type { BoardColumn, BoardData, BoardTicket } from "@/lib/domain/board-data";
 
@@ -59,12 +60,14 @@ function TicketCardBody({
   isOverlay = false,
   onQuickStatus,
   onEdit,
+  onReport,
 }: {
   ticket: BoardTicket;
   busy?: boolean;
   isOverlay?: boolean;
   onQuickStatus?: (ticket: BoardTicket, nextStatus: string) => void;
   onEdit?: (ticket: BoardTicket) => void;
+  onReport?: (ticket: BoardTicket) => void;
 }) {
   const done = ticket.acTotal > 0 && ticket.acPassed === ticket.acTotal;
   const pct = ticket.acTotal > 0 ? Math.round((ticket.acPassed / ticket.acTotal) * 100) : 0;
@@ -117,6 +120,16 @@ function TicketCardBody({
               </option>
             ))}
           </select>
+          {onReport && (
+            <button
+              className="btn ghost sm"
+              type="button"
+              title="Báo rủi ro sớm cho Tech Lead hoặc tạo Issue gắn với Task này"
+              onClick={() => onReport(ticket)}
+            >
+              ! Báo
+            </button>
+          )}
           <button
             className="btn ghost sm"
             type="button"
@@ -135,11 +148,13 @@ function SortableTicketCard({
   busy,
   onQuickStatus,
   onEdit,
+  onReport,
 }: {
   ticket: BoardTicket;
   busy: boolean;
   onQuickStatus: (ticket: BoardTicket, nextStatus: string) => void;
   onEdit: (ticket: BoardTicket) => void;
+  onReport: (ticket: BoardTicket) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: ticket.id,
@@ -163,6 +178,7 @@ function SortableTicketCard({
         busy={busy}
         onQuickStatus={onQuickStatus}
         onEdit={onEdit}
+        onReport={onReport}
       />
     </article>
   );
@@ -174,12 +190,14 @@ function DroppableColumn({
   busyId,
   onQuickStatus,
   onEdit,
+  onReport,
 }: {
   column: BoardColumn;
   isOverColumn: boolean;
   busyId: string | null;
   onQuickStatus: (ticket: BoardTicket, nextStatus: string) => void;
   onEdit: (ticket: BoardTicket) => void;
+  onReport: (ticket: BoardTicket) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.key });
   const highlight = isOver || isOverColumn;
@@ -216,6 +234,7 @@ function DroppableColumn({
               busy={busyId === ticket.id}
               onQuickStatus={onQuickStatus}
               onEdit={onEdit}
+              onReport={onReport}
             />
           ))}
         </div>
@@ -232,6 +251,7 @@ export function BoardView({ data }: { data: BoardData }) {
   const [dialog, setDialog] = useState<
     { mode: "create" } | { mode: "edit"; ticket: BoardTicket } | null
   >(null);
+  const [reportTicket, setReportTicket] = useState<BoardTicket | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const dragSnapshotRef = useRef<BoardColumn[] | null>(null);
 
@@ -486,6 +506,7 @@ export function BoardView({ data }: { data: BoardData }) {
               busyId={busyId}
               onQuickStatus={quickStatus}
               onEdit={(ticket) => setDialog({ mode: "edit", ticket })}
+              onReport={(ticket) => setReportTicket(ticket)}
             />
           ))}
         </div>
@@ -510,6 +531,22 @@ export function BoardView({ data }: { data: BoardData }) {
           mode={dialog.mode}
           ticket={dialog.mode === "edit" ? dialog.ticket : undefined}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {reportTicket && (
+        <ReportDialog
+          projectId={data.projectId}
+          sprintId={data.sprintId}
+          members={data.members}
+          currentUserId={data.currentUserId}
+          tickets={columns.flatMap((col) =>
+            col.tickets.map((t) => ({ id: t.id, code: t.code, title: t.title })),
+          )}
+          defaultKind="risk"
+          defaultOwnerId={reportTicket.assigneeId ?? data.currentUserId}
+          defaultTicketId={reportTicket.id}
+          contextLabel={`${reportTicket.code} · ${reportTicket.title}`}
+          onClose={() => setReportTicket(null)}
         />
       )}
     </>

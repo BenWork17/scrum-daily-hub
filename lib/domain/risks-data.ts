@@ -10,6 +10,8 @@ export type RiskRow = {
   title: string;
   mitigationPlan: string;
   ownerName: string;
+  ticketCode: string | null;
+  commitmentTitle: string | null;
   levelLabel: string;
   probability: string;
   impact: string;
@@ -22,6 +24,7 @@ export type IssueRow = {
   title: string;
   ownerName: string;
   helperName: string | null;
+  ticketCode: string | null;
   rootCause: string | null;
   actionPlan: string | null;
   severity: string;
@@ -37,6 +40,7 @@ export type RisksData = {
   risks: RiskRow[];
   issues: IssueRow[];
   membersForSelect: { id: string; name: string }[];
+  sprintTickets: { id: string; code: string; title: string }[];
   counts: { risks: number; issues: number };
 };
 
@@ -49,10 +53,14 @@ function hhmm(date: Date): string {
 export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
   await runDayRollover(ctx.project.id, ctx.today);
 
-  const [risks, issues, members, canManage] = await Promise.all([
+  const [risks, issues, members, sprintTickets, canManage] = await Promise.all([
     prisma.risk.findMany({
       where: { projectId: ctx.project.id, sprintId: ctx.sprint.id, status: "OPEN" },
-      include: { owner: true },
+      include: {
+        owner: true,
+        ticket: { select: { code: true } },
+        commitment: { select: { title: true } },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.issue.findMany({
@@ -61,13 +69,22 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
         sprintId: ctx.sprint.id,
         status: { in: ["OPEN", "IN_PROGRESS", "TEAM_ALERT", "ESCALATED_TO_MENTOR"] },
       },
-      include: { owner: true, helper: true },
+      include: {
+        owner: true,
+        helper: true,
+        ticket: { select: { code: true } },
+      },
       orderBy: { occurredAt: "asc" },
     }),
     prisma.projectMember.findMany({
       where: { projectId: ctx.project.id },
       include: { user: true },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    }),
+    prisma.ticket.findMany({
+      where: { projectId: ctx.project.id, sprintId: ctx.sprint.id },
+      select: { id: true, code: true, title: true },
+      orderBy: { code: "asc" },
     }),
     canManageDaily(ctx.userId, ctx.project.id, ctx.sprint.id),
   ]);
@@ -85,6 +102,8 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
       title: risk.title,
       mitigationPlan: risk.mitigationPlan,
       ownerName: risk.owner.name,
+      ticketCode: risk.ticket?.code ?? null,
+      commitmentTitle: risk.commitment?.title ?? null,
       levelLabel: LEVEL_LABELS[risk.probability] ?? "Trung bình",
       probability: risk.probability,
       impact: risk.impact,
@@ -96,6 +115,7 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
       title: splitOverdueTitle(issue.title).displayTitle,
       ownerName: issue.owner.name,
       helperName: issue.helper?.name ?? null,
+      ticketCode: issue.ticket?.code ?? null,
       rootCause: issue.rootCause,
       actionPlan: issue.actionPlan,
       severity: issue.severity,
@@ -104,6 +124,7 @@ export async function getRisksData(ctx: WorkspaceContext): Promise<RisksData> {
       canResolve: issue.ownerId === ctx.userId || issue.helperId === ctx.userId || canManage,
     })),
     membersForSelect: members.map((member) => ({ id: member.userId, name: member.user.name })),
+    sprintTickets,
     counts: { risks: risks.length, issues: issues.length },
   };
 }

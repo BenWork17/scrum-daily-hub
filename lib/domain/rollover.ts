@@ -1,6 +1,25 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { scheduleOf, workingMinutesBetween, type WorkSchedule } from "@/lib/working-time";
+import { pad2, scheduleOf, toMinutes, workingMinutesBetween, type WorkSchedule } from "@/lib/working-time";
+
+function localDateTimeInTz(date: Date, timeZone: string): { dateStr: string; minutes: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  const h = Number(get("hour")) % 24;
+  const m = Number(get("minute"));
+  return {
+    dateStr: `${get("year")}-${get("month")}-${get("day")}`,
+    minutes: h * 60 + m,
+  };
+}
 
 export type RolloverResult = {
   workDate: string;
@@ -10,11 +29,15 @@ export type RolloverResult = {
 };
 
 /**
- * Chuyển các cam kết chưa hoàn thành của những ngày làm việc trước thành Issue,
- * đồng thời cập nhật trạng thái SLA 1h / 4h cho Issue đang mở.
+ * Chuyển các cam kết chưa hoàn thành của ngày làm việc trước (hoặc đã quá giờ mục tiêu trong ngày hôm nay)
+ * và ticket quá hạn chót thành Issue; đồng thời cập nhật SLA 1h / 4h cho Issue đang mở.
  * Idempotent: mỗi cam kết/ticket chỉ sinh tối đa 1 Issue nhờ khóa unique.
  */
-export async function runDayRollover(projectId: string, today: string): Promise<RolloverResult> {
+export async function runDayRollover(
+  projectId: string,
+  today: string,
+  nowOverride?: Date,
+): Promise<RolloverResult> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: { holidays: true },
@@ -23,7 +46,9 @@ export async function runDayRollover(projectId: string, today: string): Promise<
 
   const holidays = new Set(project.holidays.map((h) => h.date));
   const schedule = scheduleOf(project);
-  const now = new Date();
+  const now = nowOverride ?? new Date();
+  const tz = process.env.APP_TIMEZONE || "Asia/Ho_Chi_Minh";
+  const localNow = localDateTimeInTz(now, tz);
 
   return prisma.$transaction(
     async (tx) => {
@@ -36,13 +61,26 @@ export async function runDayRollover(projectId: string, today: string): Promise<
       });
       let createdIssues = 0;
 
-      const overdueCommitments = await tx.dailyCommitment.findMany({
+      const candidateCommitments = await tx.dailyCommitment.findMany({
         where: {
-          workDate: { lt: today },
+          workDate: { lte: today },
           status: "PLANNED",
           dailyEntry: { session: { sprint: { projectId } } },
         },
         include: { dailyEntry: { include: { session: true } }, ticket: true },
+      });
+
+      const overdueCommitments = candidateCommitments.filter((commitment) => {
+        if (commitment.workDate < today) return true;
+        if (
+          commitment.workDate === today &&
+          commitment.targetTime &&
+          localNow.dateStr === today &&
+          localNow.minutes > toMinutes(commitment.targetTime)
+        ) {
+          return true;
+        }
+        return false;
       });
 
       for (const commitment of overdueCommitments) {
@@ -55,6 +93,7 @@ export async function runDayRollover(projectId: string, today: string): Promise<
         });
         if (existingIssue) continue;
 
+        const isSameDayTimeMissed = commitment.workDate === today && Boolean(commitment.targetTime);
         const sprintId = activeSprint?.id ?? commitment.dailyEntry.session.sprintId;
         const issue = await tx.issue.create({
           data: {
@@ -67,7 +106,9 @@ export async function runDayRollover(projectId: string, today: string): Promise<
             wasAnticipated: false,
             severity: "MAJOR",
             status: "OPEN",
-            title: `[Quá hạn từ ${commitment.workDate}] ${commitment.title}`,
+            title: isSameDayTimeMissed
+              ? `[Quá hạn ${commitment.targetTime} hôm nay] ${commitment.title}`
+              : `[Quá hạn từ ${commitment.workDate}] ${commitment.title}`,
             occurredAt: now,
           },
         });
@@ -75,7 +116,9 @@ export async function runDayRollover(projectId: string, today: string): Promise<
           data: {
             issueId: issue.id,
             eventType: "AUTO_CREATED_OVERDUE",
-            note: `Cam kết ngày ${commitment.workDate} chưa hoàn thành khi bước sang ngày ${today}. Tự động chuyển thành Issue.`,
+            note: isSameDayTimeMissed
+              ? `Cam kết đến hạn lúc ${commitment.targetTime} (${commitment.workDate}) nhưng đã quá ${pad2(Math.floor(localNow.minutes / 60))}:${pad2(localNow.minutes % 60)} chưa hoàn thành. Tự động chuyển thành Issue.`
+              : `Cam kết ngày ${commitment.workDate} chưa hoàn thành khi bước sang ngày ${today}. Tự động chuyển thành Issue.`,
           },
         });
         createdIssues++;

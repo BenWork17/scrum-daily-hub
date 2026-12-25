@@ -86,7 +86,8 @@ export function RisksView({ data }: { data: RisksData }) {
         <div className="goal">
           <span className="goal-dot" />
           <span>
-            Rủi ro là việc <strong>chưa xảy ra</strong>. Vấn đề là việc <strong>đã xảy ra</strong> — không hạ cấp ngược lại.
+            <strong>Rủi ro:</strong> thành viên báo sớm cho Tech Lead khi nhận việc thấy nguy cơ.{" "}
+            <strong>Vấn đề (Issue):</strong> tạo theo Task liên quan, nâng từ Rủi ro, hoặc tự động nhảy sang khi cam kết quá hạn.
           </span>
         </div>
         <div className="metrics">
@@ -150,7 +151,13 @@ export function RisksView({ data }: { data: RisksData }) {
                   {data.risks.map((risk) => (
                     <tr className="row-risk" key={risk.id}>
                       <td>
-                        <div className="title">{risk.title}</div>
+                        <div className="title">
+                          {risk.ticketCode && <span className="code" style={{ marginRight: 6 }}>{risk.ticketCode}</span>}
+                          {risk.title}
+                        </div>
+                        {risk.commitmentTitle && (
+                          <div className="desc">Cam kết: {risk.commitmentTitle}</div>
+                        )}
                         <div className="desc">{risk.mitigationPlan}</div>
                       </td>
                       <td>{risk.ownerName}</td>
@@ -209,7 +216,10 @@ export function RisksView({ data }: { data: RisksData }) {
                   {data.issues.map((issue) => (
                     <tr className="row-issue" key={issue.id}>
                       <td>
-                        <div className="title">{issue.title}</div>
+                        <div className="title">
+                          {issue.ticketCode && <span className="code" style={{ marginRight: 6 }}>{issue.ticketCode}</span>}
+                          {issue.title}
+                        </div>
                         {issue.rootCause && <div className="desc">Nguyên nhân: {issue.rootCause}</div>}
                         {issue.helperName && <div className="desc">Hỗ trợ: {issue.helperName}</div>}
                         {!issue.helperName && issue.actionPlan && <div className="desc">{issue.actionPlan}</div>}
@@ -257,6 +267,8 @@ export function RisksView({ data }: { data: RisksData }) {
           sprintId={data.sprintId}
           members={data.membersForSelect}
           currentUserId={data.currentUserId}
+          tickets={data.sprintTickets}
+          defaultKind={tab}
           onClose={() => setDialogOpen(false)}
         />
       )}

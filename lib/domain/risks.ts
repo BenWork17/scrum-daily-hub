@@ -9,6 +9,8 @@ export async function createRisk(input: {
   sprintId?: string | null;
   actorId: string;
   ownerId?: string | null;
+  ticketId?: string | null;
+  commitmentId?: string | null;
   title?: string | null;
   mitigationPlan?: string | null;
   probability?: string | null;
@@ -50,15 +52,40 @@ export async function createRisk(input: {
   const holidays = new Set(project.holidays.map((h) => h.date));
   const today = currentWorkDate(new Date(), holidays);
 
-  const session =
-    (await prisma.dailySession.findUnique({ where: { sprintId_date: { sprintId, date: today } } })) ??
-    (await prisma.dailySession.create({ data: { sprintId, date: today } }));
+  let linkedTicketId: string | null = input.ticketId || null;
+  let linkedCommitmentId: string | null = input.commitmentId || null;
 
-  const entry =
-    (await prisma.dailyEntry.findUnique({
-      where: { sessionId_memberId: { sessionId: session.id, memberId: ownerId } },
-    })) ??
-    (await prisma.dailyEntry.create({ data: { sessionId: session.id, memberId: ownerId } }));
+  if (linkedCommitmentId) {
+    const commitment = await prisma.dailyCommitment.findFirst({
+      where: {
+        id: linkedCommitmentId,
+        dailyEntry: { session: { sprint: { projectId: input.projectId } } },
+      },
+      select: { id: true, ticketId: true },
+    });
+    if (!commitment) throw new DomainError("Cam kết liên kết không thuộc dự án", 400);
+    if (!linkedTicketId && commitment.ticketId) linkedTicketId = commitment.ticketId;
+  }
+
+  if (linkedTicketId) {
+    const ticket = await prisma.ticket.findFirst({
+      where: { id: linkedTicketId, projectId: input.projectId },
+      select: { id: true },
+    });
+    if (!ticket) throw new DomainError("Task / Ticket liên kết không thuộc dự án", 400);
+  }
+
+  const session = await prisma.dailySession.upsert({
+    where: { sprintId_date: { sprintId, date: today } },
+    update: {},
+    create: { sprintId, date: today },
+  });
+
+  const entry = await prisma.dailyEntry.upsert({
+    where: { sessionId_memberId: { sessionId: session.id, memberId: ownerId } },
+    update: {},
+    create: { sessionId: session.id, memberId: ownerId },
+  });
 
   const pick = (value?: string | null) =>
     value && ["LOW", "MEDIUM", "HIGH"].includes(value) ? value : "MEDIUM";
@@ -69,6 +96,8 @@ export async function createRisk(input: {
       sprintId,
       dailyEntryId: entry.id,
       ownerId,
+      ticketId: linkedTicketId,
+      commitmentId: linkedCommitmentId,
       title,
       mitigationPlan,
       triggerCondition: input.triggerCondition?.trim() || null,

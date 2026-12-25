@@ -247,7 +247,23 @@ function AssignForm({ data }: { data: DailyBoardData }) {
   );
 }
 
-function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData }) {
+type ReportTarget = {
+  kind: "risk" | "issue";
+  ownerId?: string;
+  ticketId?: string | null;
+  commitmentId?: string | null;
+  contextLabel?: string | null;
+};
+
+function MemberRow({
+  member,
+  data,
+  onReport,
+}: {
+  member: DailyMember;
+  data: DailyBoardData;
+  onReport: (target: ReportTarget) => void;
+}) {
   const router = useRouter();
   const [busyCommitment, setBusyCommitment] = useState<string | null>(null);
   const [busyCheckIn, setBusyCheckIn] = useState(false);
@@ -432,6 +448,26 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
                 <div className="meta">
                   {commitment.code && <span className="code">{commitment.code}</span>}
                   {commitment.targetTime && <span className="chip">{commitment.targetTime}</span>}
+                  {data.isToday && commitment.status === "PLANNED" && (
+                    <button
+                      className="card-action-link risk-quick-btn"
+                      type="button"
+                      title="Thấy nguy cơ trễ/vướng khi nhận việc? Báo rủi ro sớm cho Tech Lead"
+                      onClick={() =>
+                        onReport({
+                          kind: "risk",
+                          ownerId: member.id,
+                          ticketId: commitment.ticketId,
+                          commitmentId: commitment.id,
+                          contextLabel: commitment.code
+                            ? `${commitment.code} · ${commitment.title}`
+                            : commitment.title,
+                        })
+                      }
+                    >
+                      ! Báo rủi ro
+                    </button>
+                  )}
                   {commitment.canDelete && (
                     <button
                       className="remove"
@@ -459,8 +495,12 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
             <div className="card risk" key={risk.id}>
               <div className="card-top">
                 <span className="chip amber">{risk.levelLabel}</span>
+                {risk.ticketCode && <span className="code">{risk.ticketCode}</span>}
               </div>
               <p className="t">{risk.title}</p>
+              {risk.commitmentTitle && (
+                <p className="mit">Việc liên quan: {risk.commitmentTitle}</p>
+              )}
               <p className="mit">{risk.mitigationPlan}</p>
               <div className="card-foot">
                 <PromoteRiskButton risk={{ id: risk.id, title: risk.title }} members={data.membersForSelect} />
@@ -487,6 +527,7 @@ function MemberRow({ member, data }: { member: DailyMember; data: DailyBoardData
           member.issues.map((issue) => (
             <div className="card issue" key={issue.id}>
               <div className="card-top">
+                {issue.ticketCode && <span className="code">{issue.ticketCode}</span>}
                 {issue.chips.map((chip, index) => (
                   <span key={`${issue.id}-chip-${index}`} className={chip.tone === "neutral" ? "chip" : `chip ${chip.tone}`}>
                     {chip.label}
@@ -526,7 +567,7 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | "issue" | "risk">("all");
   const [rolloverBusy, setRolloverBusy] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [excelOpen, setExcelOpen] = useState(false);
   const [origin, setOrigin] = useState("");
 
@@ -610,7 +651,11 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
             </button>
           )}
           {data.isToday && (
-            <button className="btn ghost" type="button" onClick={() => setReportOpen(true)}>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => setReportTarget({ kind: "risk" })}
+            >
               + Rủi ro / Vấn đề
             </button>
           )}
@@ -766,7 +811,12 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
             </div>
           </div>
           {visibleMembers.map((member) => (
-            <MemberRow key={member.id} member={member} data={data} />
+            <MemberRow
+              key={member.id}
+              member={member}
+              data={data}
+              onReport={(target) => setReportTarget(target)}
+            />
           ))}
           {visibleMembers.length === 0 && (
             <div className="empty" style={{ padding: "22px 16px" }}>
@@ -796,13 +846,19 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         ))}
       </div>
 
-      {reportOpen && (
+      {reportTarget && (
         <ReportDialog
           projectId={data.projectId}
           sprintId={data.sprintId}
           members={data.membersForSelect}
           currentUserId={data.currentUserId}
-          onClose={() => setReportOpen(false)}
+          tickets={data.sprintTickets}
+          defaultKind={reportTarget.kind}
+          defaultOwnerId={reportTarget.ownerId}
+          defaultTicketId={reportTarget.ticketId}
+          defaultCommitmentId={reportTarget.commitmentId}
+          contextLabel={reportTarget.contextLabel}
+          onClose={() => setReportTarget(null)}
         />
       )}
 

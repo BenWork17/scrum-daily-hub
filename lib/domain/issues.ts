@@ -83,6 +83,7 @@ export async function createUnplannedIssue(input: {
   sprintId?: string | null;
   actorId: string;
   ownerId?: string | null;
+  ticketId?: string | null;
   title?: string | null;
   severity?: string | null;
   helperId?: string | null;
@@ -109,12 +110,22 @@ export async function createUnplannedIssue(input: {
   const sprint = await prisma.sprint.findFirst({ where: { id: sprintId, projectId: input.projectId } });
   if (!sprint) throw new DomainError("Sprint không thuộc dự án", 400);
 
+  let linkedTicketId: string | null = input.ticketId || null;
+  if (linkedTicketId) {
+    const ticket = await prisma.ticket.findFirst({
+      where: { id: linkedTicketId, projectId: input.projectId },
+      select: { id: true },
+    });
+    if (!ticket) throw new DomainError("Task / Ticket liên kết không thuộc dự án", 400);
+  }
+
   const issue = await prisma.issue.create({
     data: {
       projectId: input.projectId,
       sprintId,
       ownerId,
       helperId: input.helperId || null,
+      ticketId: linkedTicketId,
       originType: "UNPLANNED_ISSUE",
       wasAnticipated: false,
       severity: normalizeSeverity(input.severity),
