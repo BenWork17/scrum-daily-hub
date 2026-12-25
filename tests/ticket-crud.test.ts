@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { createTicket, deleteTicket, updateTicket } from "@/lib/domain/tickets";
+import { createTicket, deleteTicket, reorderBoardTickets, updateTicket } from "@/lib/domain/tickets";
 import { createBaseProject, resetDatabase } from "./helpers";
 
 beforeEach(async () => {
@@ -113,5 +113,81 @@ describe("CRUD Ticket (UI/Leader)", () => {
     await expect(deleteTicket(ticket.id, dev.id)).rejects.toMatchObject({ status: 403 });
     await deleteTicket(ticket.id, leader.id);
     expect(await prisma.ticket.findUnique({ where: { id: ticket.id } })).toBeNull();
+  });
+
+  it("kéo thả Sprint Board: lưu thứ tự order và chặn kéo sang DONE nếu thiếu AC/PR", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const t1 = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Card 1",
+      type: "TASK",
+      points: 1,
+      sprintId: sprint.id,
+      acceptanceCriteria: ["AC 1"],
+    });
+    const t2 = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Card 2",
+      type: "IMPROVEMENT",
+      points: 1,
+      sprintId: sprint.id,
+      acceptanceCriteria: ["AC 2"],
+    });
+
+    // Kéo t2 lên trên t1 trong cột IN_PROGRESS
+    await reorderBoardTickets({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ticketId: t1.id,
+      targetStatus: "IN_PROGRESS",
+      orderedTicketIds: [t1.id],
+    });
+    await reorderBoardTickets({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ticketId: t2.id,
+      targetStatus: "IN_PROGRESS",
+      orderedTicketIds: [t2.id, t1.id],
+    });
+
+    const inProgress = await prisma.ticket.findMany({
+      where: { projectId: project.id, sprintId: sprint.id, status: "IN_PROGRESS" },
+      orderBy: [{ order: "asc" }, { code: "asc" }],
+    });
+    expect(inProgress.map((t) => t.id)).toEqual([t2.id, t1.id]);
+
+    // Chặn kéo sang DONE khi AC chưa pass
+    await expect(
+      reorderBoardTickets({
+        projectId: project.id,
+        sprintId: sprint.id,
+        actorId: dev.id,
+        ticketId: t2.id,
+        targetStatus: "DONE",
+        orderedTicketIds: [t2.id],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // Pass AC cho t2 (IMPROVEMENT không cần PR) -> kéo sang DONE thành công
+    await updateTicket(t2.id, dev.id, {
+      passedAcId: t2.acceptanceCriteria[0].id,
+      passed: true,
+    });
+    const movedDone = await reorderBoardTickets({
+      projectId: project.id,
+      sprintId: sprint.id,
+      actorId: dev.id,
+      ticketId: t2.id,
+      targetStatus: "DONE",
+      orderedTicketIds: [t2.id],
+    });
+    expect(movedDone.status).toBe("DONE");
+    const dbT2 = await prisma.ticket.findUnique({ where: { id: t2.id } });
+    expect(dbT2?.status).toBe("DONE");
+    expect(dbT2?.doneAt).not.toBeNull();
   });
 });

@@ -16,6 +16,7 @@ export type BoardTicket = {
   assigneeInitials: string | null;
   targetDueDate: string | null;
   sprintId: string | null;
+  order: number;
   prStatus: string | null;
   prUrl: string | null;
   acPassed: number;
@@ -84,7 +85,7 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
         acceptanceCriteria: { orderBy: { order: "asc" } },
         assignee: true,
       },
-      orderBy: { code: "asc" },
+      orderBy: [{ order: "asc" }, { code: "asc" }],
     }),
     prisma.projectMember.findMany({
       where: { projectId: ctx.project.id },
@@ -132,6 +133,7 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
       assigneeInitials: initialsOf(ticket.assignee?.name),
       targetDueDate: ticket.targetDueDate,
       sprintId: ticket.sprintId,
+      order: ticket.order,
       prStatus: ticket.prStatus,
       prUrl: ticket.prUrl,
       acPassed,

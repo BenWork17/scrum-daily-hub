@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { EditProjectDialog } from "@/components/EditProjectDialog";
 import { SprintDialog } from "@/components/SprintDialog";
+import { ExcelImportDialog } from "@/components/ExcelImportDialog";
 import { showToast } from "@/lib/client-toast";
 
 export type ProjectSummary = {
@@ -206,6 +207,7 @@ export function ProjectsView({
   const [sprintDialog, setSprintDialog] = useState<
     { mode: "create" } | { mode: "edit"; sprint: SprintItem } | null
   >(null);
+  const [excelSprintsOpen, setExcelSprintsOpen] = useState(false);
   const [busySprintId, setBusySprintId] = useState<string | null>(null);
   const [projectEditOpen, setProjectEditOpen] = useState(false);
   const [busyProjectDelete, setBusyProjectDelete] = useState(false);
@@ -482,13 +484,22 @@ export function ProjectsView({
           <div className="panel-head" style={{ padding: "12px 14px", marginBottom: 0 }}>
             <h2>Sprint ({selected.sprints.length})</h2>
             {selected.canManageSprints && (
-              <button
-                className="btn primary sm"
-                type="button"
-                onClick={() => setSprintDialog({ mode: "create" })}
-              >
-                + Thêm sprint
-              </button>
+              <div className="row-actions">
+                <button
+                  className="btn ghost sm"
+                  type="button"
+                  onClick={() => setExcelSprintsOpen(true)}
+                >
+                  ↑ Nhập Sprint (Excel)
+                </button>
+                <button
+                  className="btn primary sm"
+                  type="button"
+                  onClick={() => setSprintDialog({ mode: "create" })}
+                >
+                  + Thêm sprint
+                </button>
+              </div>
             )}
           </div>
           <p className="form-hint" style={{ padding: "0 14px 10px" }}>
@@ -655,6 +666,14 @@ export function ProjectsView({
           defaultStartDate={defaultSprintStart}
           defaultEndDate={defaultSprintEnd}
           onClose={() => setSprintDialog(null)}
+        />
+      )}
+
+      {excelSprintsOpen && selected && (
+        <ExcelImportDialog
+          kind="sprints"
+          projectId={selected.id}
+          onClose={() => setExcelSprintsOpen(false)}
         />
       )}
     </>

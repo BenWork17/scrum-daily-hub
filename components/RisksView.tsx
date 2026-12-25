@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
 import { ReportDialog } from "@/components/ReportDialog";
+import { ExcelImportDialog } from "@/components/ExcelImportDialog";
 import { showToast } from "@/lib/client-toast";
 import type { RisksData } from "@/lib/domain/risks-data";
 
@@ -11,6 +12,7 @@ export function RisksView({ data }: { data: RisksData }) {
   const router = useRouter();
   const [tab, setTab] = useState<"risk" | "issue">("risk");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function closeRisk(riskId: string, title: string) {
@@ -61,6 +63,16 @@ export function RisksView({ data }: { data: RisksData }) {
           <p className="sub">Sổ theo dõi của sprint đang chạy</p>
         </div>
         <div className="head-actions">
+          <a
+            className="btn ghost"
+            href={`/api/excel/template?kind=risks&projectId=${encodeURIComponent(data.projectId)}`}
+            download="mau-rui-ro-van-de.xlsx"
+          >
+            ↓ Mẫu Excel
+          </a>
+          <button className="btn ghost" type="button" onClick={() => setExcelOpen(true)}>
+            ↑ Nhập Excel
+          </button>
           <button className="btn primary" type="button" onClick={() => setDialogOpen(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" width="15" height="15">
               <path d="M12 5v14M5 12h14" />
@@ -246,6 +258,14 @@ export function RisksView({ data }: { data: RisksData }) {
           members={data.membersForSelect}
           currentUserId={data.currentUserId}
           onClose={() => setDialogOpen(false)}
+        />
+      )}
+
+      {excelOpen && (
+        <ExcelImportDialog
+          kind="risks"
+          projectId={data.projectId}
+          onClose={() => setExcelOpen(false)}
         />
       )}
     </>

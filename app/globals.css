@@ -487,3 +487,31 @@ svg{display:block}
 .card-action-link{font-size:11px;font-weight:600;color:var(--muted);padding:0}
 .card-action-link:hover{color:var(--emerald);text-decoration:underline}
 .card-action-link:disabled{opacity:.5;cursor:not-allowed}
+
+/* ---------- Jira-style Board Drag & Drop ---------- */
+.col-dropzone{background:#f8fafc;border:1.5px solid transparent;border-radius:14px;padding:8px;min-height:220px;transition:background .15s,border-color .15s}
+.col-dropzone.is-over{background:var(--indigo-soft);border-color:var(--indigo);border-style:dashed}
+.col-cards{display:flex;flex-direction:column;gap:8px;min-height:140px}
+.bcard-empty{color:var(--faint);font-size:11.5px;border-style:dashed;text-align:center;box-shadow:none;background:transparent}
+.bcard-draggable{cursor:grab;touch-action:none;transition:box-shadow .15s,border-color .15s,opacity .15s}
+.bcard-draggable:hover{border-color:#cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,.08)}
+.bcard-draggable:active{cursor:grabbing}
+.bcard.is-dragging{opacity:.35;border-style:dashed;border-color:var(--indigo)}
+.bcard.is-overlay{cursor:grabbing;box-shadow:0 16px 32px rgba(15,23,42,.22);border-color:var(--indigo);transform:rotate(1.5deg)}
+.bcard-code-group{display:inline-flex;align-items:center;gap:5px}
+.bcard-grip{color:#94a3b8;font-size:12px;letter-spacing:-2px;line-height:1;user-select:none}
+
+/* ---------- Excel Import Dialog ---------- */
+.excel-step-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--indigo-soft);border:1px solid #c7d2fe;font-size:12px;color:#312e81;margin-bottom:12px}
+.excel-dropzone{border:1.5px dashed #cbd5e1;border-radius:12px;padding:22px 16px;text-align:center;background:#f8fafc;cursor:pointer;transition:border-color .15s,background .15s}
+.excel-dropzone:hover,.excel-dropzone.is-over{border-color:var(--indigo);background:var(--indigo-soft)}
+.excel-drop-title{font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px}
+.excel-preview{margin-top:12px}
+.excel-stat-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.excel-preview-scroll{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.excel-preview-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.excel-preview-table th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);color:var(--muted);font-size:10.5px}
+.excel-preview-table td{padding:7px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.excel-preview-table tr:last-child td{border-bottom:0}
+.excel-preview-table tr.is-error td{background:var(--rose-bg)}
+.excel-row-err{color:var(--rose);font-size:11px;font-weight:500}

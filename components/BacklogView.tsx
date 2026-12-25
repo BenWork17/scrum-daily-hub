@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { TicketDialog } from "@/components/TicketDialog";
+import { ExcelImportDialog } from "@/components/ExcelImportDialog";
 import { showToast } from "@/lib/client-toast";
 import type { BacklogData, BacklogTicket } from "@/lib/domain/backlog-data";
 
@@ -17,6 +18,7 @@ export function BacklogView({ data }: { data: BacklogData }) {
   const [dialog, setDialog] = useState<
     { mode: "create" } | { mode: "edit"; ticket: BacklogTicket } | null
   >(null);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
   const router = useRouter();
   const progressPct = data.committedPoints > 0 ? Math.round((data.donePoints / data.committedPoints) * 100) : 0;
@@ -135,6 +137,16 @@ export function BacklogView({ data }: { data: BacklogData }) {
           <p className="sub">{data.projectName}</p>
         </div>
         <div className="head-actions">
+          <a
+            className="btn ghost"
+            href={`/api/excel/template?kind=backlog&projectId=${encodeURIComponent(data.projectId)}`}
+            download="mau-backlog-tickets.xlsx"
+          >
+            ↓ Mẫu Excel
+          </a>
+          <button className="btn ghost" type="button" onClick={() => setExcelOpen(true)}>
+            ↑ Nhập Excel
+          </button>
           <button className="btn primary" type="button" onClick={() => setDialog({ mode: "create" })}>
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
@@ -216,6 +228,14 @@ export function BacklogView({ data }: { data: BacklogData }) {
           mode={dialog.mode}
           ticket={dialog.mode === "edit" ? dialog.ticket : undefined}
           onClose={() => setDialog(null)}
+        />
+      )}
+
+      {excelOpen && (
+        <ExcelImportDialog
+          kind="backlog"
+          projectId={data.projectId}
+          onClose={() => setExcelOpen(false)}
         />
       )}
     </>

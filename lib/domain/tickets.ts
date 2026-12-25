@@ -426,3 +426,71 @@ export async function deleteTicket(ticketId: string, actorId: string) {
   await prisma.ticket.delete({ where: { id: ticketId } });
   return { ok: true };
 }
+
+/** Kéo thả thẻ trên Sprint Board: cập nhật trạng thái (kèm AC/PR gate nếu vào DONE) và thứ tự trong cột. */
+export async function reorderBoardTickets(input: {
+  projectId: string;
+  sprintId: string;
+  actorId: string;
+  ticketId: string;
+  targetStatus: string;
+  orderedTicketIds: string[];
+}) {
+  const membership = await getMembership(input.actorId, input.projectId);
+  if (!membership) throw new DomainError("Bạn không phải thành viên dự án", 403);
+
+  if (!(TICKET_STATUSES as readonly string[]).includes(input.targetStatus)) {
+    throw new DomainError("Trạng thái cột không hợp lệ", 400);
+  }
+
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: input.ticketId },
+    include: { acceptanceCriteria: true },
+  });
+  if (!ticket || ticket.projectId !== input.projectId || ticket.sprintId !== input.sprintId) {
+    throw new DomainError("Không tìm thấy ticket trong sprint đang chạy", 404);
+  }
+
+  if (input.targetStatus === "DONE") {
+    if (!ticket.acceptanceCriteria.every((ac) => ac.passed)) {
+      throw new DomainError("Chưa đạt hết Acceptance Criteria nên chưa thể chuyển DONE", 409);
+    }
+    if (ticket.requiresPr && ticket.prStatus !== "MERGED") {
+      throw new DomainError("PR chưa được merge nên chưa thể chuyển DONE", 409);
+    }
+  }
+
+  const uniqueOrderedIds = Array.from(new Set(input.orderedTicketIds));
+  if (!uniqueOrderedIds.includes(ticket.id)) {
+    uniqueOrderedIds.push(ticket.id);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const statusData: { status: string; doneAt?: Date | null } = {
+      status: input.targetStatus,
+    };
+    if (input.targetStatus === "DONE" && ticket.status !== "DONE") {
+      statusData.doneAt = new Date();
+    } else if (input.targetStatus !== "DONE" && ticket.status === "DONE") {
+      statusData.doneAt = null;
+    }
+
+    await tx.ticket.update({
+      where: { id: ticket.id },
+      data: statusData,
+    });
+
+    for (let index = 0; index < uniqueOrderedIds.length; index++) {
+      await tx.ticket.updateMany({
+        where: {
+          id: uniqueOrderedIds[index],
+          projectId: input.projectId,
+          sprintId: input.sprintId,
+        },
+        data: { order: index },
+      });
+    }
+
+    return { ok: true, ticketId: ticket.id, status: input.targetStatus };
+  });
+}

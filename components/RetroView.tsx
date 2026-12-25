@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { ExcelImportDialog } from "@/components/ExcelImportDialog";
 import { showToast } from "@/lib/client-toast";
 import type { ActionItemView, RetroCardView, RetroData } from "@/lib/domain/retro-data";
 
@@ -200,6 +201,7 @@ function ActionItemCard({ item, label }: { item: ActionItemView; label: string }
 
 export function RetroView({ data }: { data: RetroData }) {
   const [tab, setTab] = useState<"demo" | "retro">("retro");
+  const [excelOpen, setExcelOpen] = useState(false);
   const previous = data.previousActionItems[0] ?? null;
   const previousMeta = previous ? statusMeta(previous.status) : null;
 
@@ -211,6 +213,11 @@ export function RetroView({ data }: { data: RetroData }) {
           <p className="sub">{data.sprintName} · Demo 15 phút, Retro 15 phút</p>
         </div>
         <div className="head-actions">
+          {tab === "retro" && (
+            <button className="btn ghost" type="button" onClick={() => setExcelOpen(true)}>
+              ↑ Nhập thẻ (Excel)
+            </button>
+          )}
           <span className="chip">{data.sprintName}</span>
         </div>
       </header>
@@ -383,6 +390,13 @@ export function RetroView({ data }: { data: RetroData }) {
             </div>
           )}
         </div>
+      )}
+      {excelOpen && (
+        <ExcelImportDialog
+          kind="retro"
+          projectId={data.projectId}
+          onClose={() => setExcelOpen(false)}
+        />
       )}
     </>
   );

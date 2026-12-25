@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { showToast } from "@/lib/client-toast";
 import { PromoteRiskButton } from "@/components/PromoteRiskButton";
 import { ReportDialog } from "@/components/ReportDialog";
+import { ExcelImportDialog } from "@/components/ExcelImportDialog";
 import { formatMentorDailySummary } from "@/lib/domain/daily-summary";
 import type { DailyBoardData, DailyCommitment, DailyMember } from "@/lib/domain/daily-data";
 
@@ -526,6 +527,7 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
   const [filter, setFilter] = useState<"all" | "issue" | "risk">("all");
   const [rolloverBusy, setRolloverBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [origin, setOrigin] = useState("");
 
   useEffect(() => {
@@ -601,6 +603,11 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
             <Link className="btn ghost" href="/daily">
               Hôm nay
             </Link>
+          )}
+          {data.isToday && (data.canManage || data.canSelfAdd) && (
+            <button className="btn ghost" type="button" onClick={() => setExcelOpen(true)}>
+              ↑ Nhập Excel
+            </button>
           )}
           {data.isToday && (
             <button className="btn ghost" type="button" onClick={() => setReportOpen(true)}>
@@ -796,6 +803,14 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
           members={data.membersForSelect}
           currentUserId={data.currentUserId}
           onClose={() => setReportOpen(false)}
+        />
+      )}
+
+      {excelOpen && (
+        <ExcelImportDialog
+          kind="daily"
+          projectId={data.projectId}
+          onClose={() => setExcelOpen(false)}
         />
       )}
     </>
