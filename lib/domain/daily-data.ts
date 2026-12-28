@@ -102,6 +102,8 @@ export type DailyBoardData = {
   canCreateBoardTask: boolean;
   isLeader: boolean;
   shareToken: string | null;
+  mentorName: string | null;
+  mentorTitle: string | null;
   stats: {
     attendance: number;
     memberCount: number;
@@ -463,6 +465,7 @@ export async function getDailyBoardData(
   });
 
   const allIssues = issues;
+  const poMember = allMembers.find((m) => m.role === "PRODUCT_OWNER");
   return {
     projectId: project.id,
     projectName: project.name,
@@ -478,6 +481,8 @@ export async function getDailyBoardData(
     canCreateBoardTask,
     isLeader,
     shareToken: isLeader ? createDailyShareToken(project.id) : null,
+    mentorName: poMember?.user.name ?? null,
+    mentorTitle: poMember?.user.jobTitle ?? null,
     stats: {
       attendance: members.filter((m) => m.checkedInLabel !== null).length,
       memberCount: members.length,

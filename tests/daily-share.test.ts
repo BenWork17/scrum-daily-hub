@@ -74,7 +74,7 @@ describe("daily share & mentor summary", () => {
         ownerId: dev.id,
         workDate: today,
         dueDate: today,
-        title: "Việc chưa nhận từ Lead",
+        title: "[S1-03] Việc chưa nhận từ Lead",
         status: "PLANNED",
         acceptanceStatus: "PENDING_ACCEPT",
       },
@@ -85,7 +85,7 @@ describe("daily share & mentor summary", () => {
         ownerId: dev.id,
         workDate: today,
         dueDate: today,
-        title: "Việc Dev đã nhận và chưa xong",
+        title: "[S1-02] Việc Dev đã nhận và chưa xong",
         status: "PLANNED",
         acceptanceStatus: "ACCEPTED",
         acceptedAt: new Date(),
@@ -97,7 +97,7 @@ describe("daily share & mentor summary", () => {
         ownerId: dev.id,
         workDate: today,
         dueDate: today,
-        title: "Việc Dev đã nhận và đã xong",
+        title: "[S1-01] Việc Dev đã nhận và đã xong",
         status: "COMPLETED",
         acceptanceStatus: "ACCEPTED",
         acceptedAt: new Date(),
@@ -125,15 +125,17 @@ describe("daily share & mentor summary", () => {
       `https://scrum-daily-hub.vercel.app/share/daily?project=${project.id}&date=${leaderBoard.today}&token=${leaderBoard.shareToken}`
     );
     expect(summary).toContain("📋 [DAILY] Test Project");
-    expect(summary).toContain("🔗 Xem chi tiết: https://scrum-daily-hub.vercel.app/share/daily");
+    expect(summary).not.toContain("🔗 Xem chi tiết:");
     expect(summary).toContain("1️⃣ Tổng quan hôm nay");
+    expect(summary).toContain("Cam kết hôm nay: 2 việc");
     expect(summary).toContain("2️⃣ Việc của team hôm nay");
-    expect(summary).toContain("3️⃣ Rủi ro (chưa xảy ra — đang theo dõi)");
-    expect(summary).toContain("4️⃣ Vấn đề / Blocker (đã xảy ra — cần lưu ý hoặc nhờ mentor hỗ trợ)");
-    expect(summary).toContain("Việc Dev đã nhận hôm nay: 2 việc (1 xong, 1 chưa xong)");
-    expect(summary).toContain("[Chưa xong] Việc Dev đã nhận và chưa xong");
-    expect(summary).toContain("[Đã xong] Việc Dev đã nhận và đã xong");
+    expect(summary).toContain("  - Hôm nay làm: [x] [S1-01] ; [S1-02]");
     expect(summary).not.toContain("Việc chưa nhận từ Lead");
+    expect(summary).toContain("3️⃣ Rủi ro");
+    expect(summary).toContain("4️⃣ Vấn đề / Blocker");
+    expect(summary).toContain("• N/a");
+    expect(summary).toContain("cc: ");
+    expect(summary).toContain("PO (KDN.DEV)");
 
     const shared = await getDailyShareBoardData(project.id, leaderBoard.today);
     expect(shared).not.toBeNull();

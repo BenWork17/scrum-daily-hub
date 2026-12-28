@@ -1,30 +1,40 @@
 import type { DailyBoardData, DailyCommitment, DailyMember } from "@/lib/domain/daily-data";
 
-function shortDate(dateStr: string): string {
-  return `${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}`;
-}
-
 function acceptedToday(member: DailyMember): DailyCommitment[] {
-  return member.commitments.filter(
+  const items = member.commitments.filter(
     (c) => c.status === "COMPLETED" || c.acceptanceStatus === "ACCEPTED",
   );
+  return [...items].sort((a, b) => {
+    const doneA = a.status === "COMPLETED" ? 0 : 1;
+    const doneB = b.status === "COMPLETED" ? 0 : 1;
+    if (doneA !== doneB) return doneA - doneB;
+    return a.title.localeCompare(b.title, "vi");
+  });
 }
 
-export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string): string {
+function shortLabel(commitment: DailyCommitment): string {
+  const bracket = /^(\[[^\]]+\])/.exec(commitment.title.trim());
+  if (bracket) return bracket[1];
+  if (commitment.code) return `[${commitment.code}]`;
+  return commitment.title.trim();
+}
+
+/**
+ * Báo cáo Daily gọn để Leader nộp cho Project Owner / Mentor.
+ * Chỉ tính các công việc Dev đã nhận (ACCEPTED/COMPLETED), bỏ qua việc Lead giao nhưng Dev chưa nhận.
+ */
+export function formatMentorDailySummary(data: DailyBoardData, _shareUrl?: string): string {
   const acceptedByMember = new Map<string, DailyCommitment[]>();
   let acceptedTotal = 0;
-  let doneTotal = 0;
 
   for (const member of data.members) {
     const items = acceptedToday(member);
     acceptedByMember.set(member.id, items);
     acceptedTotal += items.length;
-    doneTotal += items.filter((c) => c.status === "COMPLETED").length;
   }
-  const openTotal = Math.max(0, acceptedTotal - doneTotal);
 
   const hasBlocker = data.members.some((m) =>
-    m.issues.some((i) => i.severity === "BLOCKER")
+    m.issues.some((i) => i.severity === "BLOCKER"),
   );
   const overallStatus = hasBlocker
     ? `Có blocker (${data.stats.issues} vấn đề đang mở)`
@@ -34,13 +44,11 @@ export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string)
 
   const lines: string[] = [
     `📋 [DAILY] ${data.projectName} — ${data.sprintName} | ${data.dateLabel}`,
-    `🔗 Xem chi tiết: ${shareUrl}`,
-    "",
     "1️⃣ Tổng quan hôm nay",
-    `• Quân số: ${data.stats.attendance}/${data.stats.memberCount} check-in | Việc Dev đã nhận hôm nay: ${acceptedTotal} việc (${doneTotal} xong, ${openTotal} chưa xong)`,
+    `• Quân số: ${data.stats.attendance}/${data.stats.memberCount} check-in | Cam kết hôm nay: ${acceptedTotal} việc`,
     `• Trạng thái chung: ${overallStatus}`,
     "",
-    "2️⃣ Việc của team hôm nay (chỉ tính việc Dev đã nhận)",
+    "2️⃣ Việc của team hôm nay",
   ];
 
   if (data.members.length === 0) {
@@ -57,11 +65,10 @@ export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string)
         accepted.length > 0
           ? accepted
               .map((c) => {
-                const tag = c.status === "COMPLETED" ? "[Đã xong]" : "[Chưa xong]";
-                const due = c.isMultiDay ? ` (hạn ${shortDate(c.dueDate)})` : "";
-                return `${tag} ${c.title}${due}`;
+                const label = shortLabel(c);
+                return c.status === "COMPLETED" ? `[x] ${label}` : label;
               })
-              .join("; ")
+              .join(" ; ")
           : "Chưa nhận việc nào trong hôm nay";
 
       lines.push(`• ${member.name} (${member.roleLabel}):`);
@@ -70,36 +77,42 @@ export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string)
     }
   }
 
-  lines.push("", "3️⃣ Rủi ro (chưa xảy ra — đang theo dõi)");
+  lines.push("3️⃣ Rủi ro");
   const riskLines: string[] = [];
   for (const member of data.members) {
     for (const risk of member.risks) {
       riskLines.push(
-        `• ${risk.title} — Hướng xử lý: ${risk.mitigationPlan} (Owner: ${member.name})`
+        `• ${risk.title} — Hướng xử lý: ${risk.mitigationPlan} (Owner: ${member.name})`,
       );
     }
   }
   if (riskLines.length === 0) {
-    lines.push("• Không có rủi ro mới");
+    lines.push("• N/a");
   } else {
     lines.push(...riskLines);
   }
 
-  lines.push("", "4️⃣ Vấn đề / Blocker (đã xảy ra — cần lưu ý hoặc nhờ mentor hỗ trợ)");
+  lines.push("4️⃣ Vấn đề / Blocker");
   const issueLines: string[] = [];
   for (const member of data.members) {
     for (const issue of member.issues) {
       const cause = issue.rootCause || "Đang cập nhật";
       const plan = issue.actionPlan || "Đang xử lý";
       issueLines.push(
-        `• [${issue.severity}] ${issue.title} — Nguyên nhân: ${cause} | Hướng xử lý: ${plan} (Owner: ${member.name})`
+        `• [${issue.severity}] ${issue.title} — Nguyên nhân: ${cause} | Hướng xử lý: ${plan} (Owner: ${member.name})`,
       );
     }
   }
   if (issueLines.length === 0) {
-    lines.push("• Không có");
+    lines.push("• N/a");
   } else {
     lines.push(...issueLines);
+  }
+
+  if (data.mentorName) {
+    const org = data.mentorTitle?.trim() || "KDN.DEV";
+    lines.push("cc: ");
+    lines.push(`${data.mentorName} (${org})`);
   }
 
   return lines.join("\n");
