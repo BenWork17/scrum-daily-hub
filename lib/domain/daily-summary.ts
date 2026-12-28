@@ -12,11 +12,11 @@ function acceptedToday(member: DailyMember): DailyCommitment[] {
   });
 }
 
-function shortLabel(commitment: DailyCommitment): string {
-  const bracket = /^(\[[^\]]+\])/.exec(commitment.title.trim());
-  if (bracket) return bracket[1];
-  if (commitment.code) return `[${commitment.code}]`;
-  return commitment.title.trim();
+function fullTaskLabel(commitment: DailyCommitment): string {
+  const title = commitment.title.trim();
+  if (/^\[[^\]]+\]/.test(title)) return title;
+  if (commitment.code) return `[${commitment.code}] ${title}`;
+  return title;
 }
 
 /**
@@ -65,7 +65,7 @@ export function formatMentorDailySummary(data: DailyBoardData, _shareUrl?: strin
         accepted.length > 0
           ? accepted
               .map((c) => {
-                const label = shortLabel(c);
+                const label = fullTaskLabel(c);
                 return c.status === "COMPLETED" ? `[x] ${label}` : label;
               })
               .join(" ; ")

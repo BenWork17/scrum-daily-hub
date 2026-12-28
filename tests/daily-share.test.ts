@@ -129,7 +129,7 @@ describe("daily share & mentor summary", () => {
     expect(summary).toContain("1️⃣ Tổng quan hôm nay");
     expect(summary).toContain("Cam kết hôm nay: 2 việc");
     expect(summary).toContain("2️⃣ Việc của team hôm nay");
-    expect(summary).toContain("  - Hôm nay làm: [x] [S1-01] ; [S1-02]");
+    expect(summary).toContain("  - Hôm nay làm: [x] [S1-01] Việc Dev đã nhận và đã xong ; [S1-02] Việc Dev đã nhận và chưa xong");
     expect(summary).not.toContain("Việc chưa nhận từ Lead");
     expect(summary).toContain("3️⃣ Rủi ro");
     expect(summary).toContain("4️⃣ Vấn đề / Blocker");
