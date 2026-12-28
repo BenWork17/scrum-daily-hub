@@ -221,7 +221,7 @@ export async function updateIssue(
  * - action="ACCEPT": Dev xác nhận nhận việc Lead giao (PENDING_ACCEPT -> ACCEPTED).
  * - action="APPROVE_EXTENSION": Lead/PO/SM duyệt gia hạn theo ngày Dev xin (hoặc ngày Lead chốt) & đồng bộ Ticket.targetDueDate.
  * - action="REJECT_EXTENSION": Lead/PO/SM giữ hạn cũ (hoặc đặt hạn mới) và gửi lại cho Dev xác nhận.
- * - status/title/targetTime/dueDate: cập nhật thông thường.
+ * - status/title/dueDate: cập nhật thông thường.
  */
 export async function updateCommitment(
   commitmentId: string,
@@ -231,7 +231,6 @@ export async function updateCommitment(
     status?: string | null;
     title?: string | null;
     dueDate?: string | null;
-    targetTime?: string | null;
   },
 ) {
   const commitment = await prisma.dailyCommitment.findUnique({
@@ -370,7 +369,6 @@ export async function updateCommitment(
     }
     data.dueDate = validateDueDate(input.dueDate) ?? commitment.workDate;
   }
-  if (input.targetTime !== undefined) data.targetTime = input.targetTime?.trim() || null;
 
   if (Object.keys(data).length === 0) return commitment;
   return prisma.dailyCommitment.update({ where: { id: commitmentId }, data });

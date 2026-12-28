@@ -183,6 +183,10 @@ export async function updateTicket(
     }
     data.assigneeId = assigneeId;
   }
+  const nextAssigneeId =
+    input.assigneeId !== undefined ? input.assigneeId || null : ticket.assigneeId;
+  const assigneeChanged =
+    input.assigneeId !== undefined && nextAssigneeId !== ticket.assigneeId;
   if (input.targetDueDate !== undefined) {
     const value = (input.targetDueDate ?? "").trim();
     if (value) {
@@ -400,17 +404,61 @@ export async function updateTicket(
       }
     }
 
-    if (Object.keys(data).length === 0) {
-      return tx.ticket.findUniqueOrThrow({
-        where: { id: ticketId },
-        include: { acceptanceCriteria: true },
+    const updatedTicket =
+      Object.keys(data).length === 0
+        ? await tx.ticket.findUniqueOrThrow({
+            where: { id: ticketId },
+            include: { acceptanceCriteria: true },
+          })
+        : await tx.ticket.update({
+            where: { id: ticketId },
+            data,
+            include: { acceptanceCriteria: true },
+          });
+
+    // Đồng bộ người làm sang DailyCommitment đang hoạt động khi đổi assignee của ticket
+    if (assigneeChanged && nextAssigneeId) {
+      const newMember = await tx.projectMember.findUnique({
+        where: {
+          projectId_userId: { projectId: ticket.projectId, userId: nextAssigneeId },
+        },
       });
+      if (newMember && newMember.role !== "PRODUCT_OWNER") {
+        const linkedCommitments = await tx.dailyCommitment.findMany({
+          where: { ticketId, status: "PLANNED" },
+          include: { dailyEntry: { select: { sessionId: true } } },
+        });
+        for (const commitment of linkedCommitments) {
+          if (commitment.ownerId === nextAssigneeId) continue;
+          const newEntry = await tx.dailyEntry.upsert({
+            where: {
+              sessionId_memberId: {
+                sessionId: commitment.dailyEntry.sessionId,
+                memberId: nextAssigneeId,
+              },
+            },
+            update: {},
+            create: {
+              sessionId: commitment.dailyEntry.sessionId,
+              memberId: nextAssigneeId,
+            },
+          });
+          await tx.dailyCommitment.update({
+            where: { id: commitment.id },
+            data: {
+              ownerId: nextAssigneeId,
+              dailyEntryId: newEntry.id,
+              acceptanceStatus: "PENDING_ACCEPT",
+              acceptedAt: null,
+              requestedDueDate: null,
+              negotiationNote: null,
+            },
+          });
+        }
+      }
     }
-    return tx.ticket.update({
-      where: { id: ticketId },
-      data,
-      include: { acceptanceCriteria: true },
-    });
+
+    return updatedTicket;
   });
 }
 

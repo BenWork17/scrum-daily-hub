@@ -120,7 +120,6 @@ function AssignForm({ data }: { data: DailyBoardData }) {
   );
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState(data.today);
-  const [time, setTime] = useState("");
   const [ticketLink, setTicketLink] = useState(data.canCreateBoardTask ? "__NEW_TASK__" : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,7 +170,6 @@ function AssignForm({ data }: { data: DailyBoardData }) {
           ownerId: targetOwnerId,
           title,
           dueDate: dueDate || data.today,
-          targetTime: time || null,
           ticketId,
           createBoardTask,
         }),
@@ -180,7 +178,6 @@ function AssignForm({ data }: { data: DailyBoardData }) {
       if (!response.ok) throw new Error(result.error ?? "Không giao được việc.");
       setTitle("");
       setDueDate(data.today);
-      setTime("");
       showToast(
         createBoardTask
           ? "Đã giao việc vào Daily và tạo Task trên Sprint Board (chờ Dev xác nhận)."
@@ -244,13 +241,6 @@ function AssignForm({ data }: { data: DailyBoardData }) {
         onChange={(event) => setDueDate(event.target.value)}
         aria-label="Hạn hoàn thành (chọn ngày lớn hơn nếu việc dài > 1 ngày)"
         title="Hạn hoàn thành (mặc định hôm nay; chọn ngày sau nếu việc dài nhiều ngày)"
-      />
-      <input
-        type="time"
-        value={time}
-        onChange={(event) => setTime(event.target.value)}
-        aria-label="Giờ mục tiêu (tuỳ chọn)"
-        title="Giờ mục tiêu (tuỳ chọn)"
       />
       <button className="btn primary" type="submit" disabled={saving || (!selfOnly && !ownerId)}>
         {saving ? "Đang lưu…" : selfOnly ? "Thêm việc" : "Giao việc"}
@@ -504,7 +494,6 @@ function MemberRow({
                       Hạn {shortDateVi(commitment.dueDate)}
                     </span>
                   )}
-                  {commitment.targetTime && <span className="chip">{commitment.targetTime}</span>}
                   {isPending && (
                     <span className="chip indigo">Chờ Dev xác nhận</span>
                   )}
@@ -880,7 +869,7 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         <section className="mentor-panel" aria-label="Tóm tắt Daily gửi Mentor">
           <div className="mentor-panel-head">
             <div>
-              <strong>Báo cáo Daily gửi Mentor</strong>
+              <strong>Báo cáo Daily gửi Project Owner (Mentor)</strong>
               <span className="muted" style={{ fontSize: 11.5, marginLeft: 8 }}>
                 Chỉ Leader thấy
               </span>
@@ -889,9 +878,9 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
               <button
                 className="btn primary sm"
                 type="button"
-                onClick={() => void copyText(mentorSummary, "Đã copy tóm tắt Daily gửi Mentor.")}
+                onClick={() => void copyText(mentorSummary, "Đã copy báo cáo Daily gửi Project Owner.")}
               >
-                Copy tóm tắt gửi Mentor
+                Copy báo cáo gửi Project Owner
               </button>
               <button
                 className="btn ghost sm"
@@ -934,7 +923,7 @@ export function DailyBoard({ data }: { data: DailyBoardData }) {
         <summary>Hướng dẫn nhanh quy trình trong ngày cho người mới</summary>
         <ol>
           <li>
-            <strong>Đầu ngày (Daily):</strong> Bấm <b>Check-in</b> → Leader giao việc (hoặc thành viên tự thêm việc hôm nay) → Leader bấm <b>Copy tóm tắt gửi Mentor</b>.
+            <strong>Đầu ngày (Daily):</strong> Bấm <b>Check-in</b> → Leader giao việc (hoặc thành viên tự thêm việc hôm nay) → Leader bấm <b>Copy báo cáo gửi Project Owner</b>.
           </li>
           <li>
             <strong>Trong ngày:</strong> Cập nhật tiến độ ticket ngay trên <b>Sprint Board</b>; gặp nguy cơ trễ thì bấm <b>+ Rủi ro / Vấn đề</b> để báo sớm.

@@ -221,7 +221,6 @@ export async function generateExcelTemplate(
     sheet.columns = [
       { header: "Thành viên (*)", key: "member", width: 24 },
       { header: "Nội dung công việc (*)", key: "title", width: 44 },
-      { header: "Giờ mục tiêu (HH:mm)", key: "time", width: 20 },
       { header: "Mã Ticket (tuỳ chọn)", key: "ticket", width: 20 },
       { header: "Đồng bộ Sprint Board", key: "sync", width: 22 },
       { header: "Hạn hoàn thành (YYYY-MM-DD)", key: "dueDate", width: 26 },
@@ -231,7 +230,6 @@ export async function generateExcelTemplate(
     const r1 = sheet.addRow({
       member: sampleMember,
       title: "[MẪU] Hoàn thiện API danh sách đơn hàng + viết unit test",
-      time: "16:30",
       ticket: ticketCodes[0] ?? "",
       sync: ticketCodes[0] ? "Không" : "Có",
       dueDate: addDays(today, 2),
@@ -239,13 +237,13 @@ export async function generateExcelTemplate(
     styleExampleRow(r1);
 
     addDropdownFromLookup(sheet, "A", "B", cMembersDaily, false);
-    addDropdownFromLookup(sheet, "D", "D", cTicketCodes, true);
-    addDropdownFromLookup(sheet, "E", "I", cYesNo, true);
+    addDropdownFromLookup(sheet, "C", "D", cTicketCodes, true);
+    addDropdownFromLookup(sheet, "D", "I", cYesNo, true);
 
     addInstructionsSheet(wb, EXCEL_KIND_META.daily.label, project.name, [
       "Cam kết sẽ được thêm vào phiên Daily của ngày làm việc hiện tại. Khi Leader giao cho thành viên khác, việc sẽ ở trạng thái Chờ xác nhận để Dev bấm nhận hoặc báo rủi ro xin thêm hạn.",
       "Thành viên phải chọn đúng tên trong nhóm (không gồm Product Owner). Developer chỉ được nhập cho chính mình.",
-      "Cột Hạn hoàn thành (YYYY-MM-DD): để trống nếu xong trong hôm nay, hoặc chọn ngày lớn hơn nếu là việc kéo dài nhiều ngày.",
+      "Cột Hạn hoàn thành (YYYY-MM-DD): chỉ cần ngày hoàn thành (không dùng giờ). Để trống nếu xong trong hôm nay, hoặc chọn ngày lớn hơn nếu là việc kéo dài nhiều ngày.",
       "Nếu điền Mã Ticket (vd SDH-01), cam kết sẽ gắn vào ticket đó. Nếu để trống Mã Ticket và chọn Đồng bộ Sprint Board = Có (quyền Leader/PO), hệ thống tự tạo thêm 1 Task trên Sprint Board.",
     ]);
   } else if (kind === "risks") {

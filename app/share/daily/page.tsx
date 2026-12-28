@@ -150,7 +150,7 @@ export default async function DailySharePage({
                           </span>
                           <span className="t">{c.title}</span>
                         </div>
-                        {(c.code || c.targetTime || c.isMultiDay || c.acceptanceStatus !== "ACCEPTED") && (
+                        {(c.code || c.isMultiDay || c.acceptanceStatus !== "ACCEPTED") && (
                           <div className="meta">
                             {c.code && <span className="code">{c.code}</span>}
                             {c.isMultiDay && (
@@ -158,7 +158,6 @@ export default async function DailySharePage({
                                 Hạn {c.dueDate.slice(8, 10)}/{c.dueDate.slice(5, 7)}
                               </span>
                             )}
-                            {c.targetTime && <span className="chip">{c.targetTime}</span>}
                             {!done && c.acceptanceStatus === "PENDING_ACCEPT" && (
                               <span className="chip indigo">Chờ xác nhận</span>
                             )}

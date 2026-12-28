@@ -106,9 +106,9 @@ describe("Excel templates & non-PII bulk import", () => {
     const { leader, dev, project } = await createBaseProject();
     const wb = new ExcelJS.Workbook();
     const sheet = wb.addWorksheet("Daily");
-    sheet.addRow(["Thành viên", "Nội dung", "Giờ", "Mã Ticket", "Đồng bộ Board"]);
-    sheet.addRow([dev.name, "Làm form đăng ký", "16:30", "", "Có"]);
-    sheet.addRow(["Người Không Tồn Tại", "Việc lỗi", "", "", "Không"]);
+    sheet.addRow(["Thành viên", "Nội dung", "Mã Ticket", "Đồng bộ Board", "Hạn hoàn thành"]);
+    sheet.addRow([dev.name, "Làm form đăng ký", "", "Có", ""]);
+    sheet.addRow(["Người Không Tồn Tại", "Việc lỗi", "", "Không", ""]);
 
     const buf = await workbookToBuffer(wb);
     const result = await importExcelWorkbook({

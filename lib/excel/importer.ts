@@ -20,7 +20,6 @@ const VALID_POINTS = new Set([1, 2, 3, 5, 8]);
 const VALID_TYPES = new Set(["STORY", "TASK", "BUG", "IMPROVEMENT"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DMY_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 function isExampleValue(text: string): boolean {
   return /^\[\s*mẫu\s*\]/i.test(text.trim());
@@ -73,25 +72,6 @@ function parseDateCell(cell: ExcelJS.Cell): { value: string | null; error?: stri
     if (formatDate(parseDate(candidate)) === candidate) return { value: candidate };
   }
   return { value: null, error: `Ngày "${text}" không hợp lệ (dùng YYYY-MM-DD)` };
-}
-
-function parseTimeCell(cell: ExcelJS.Cell): { value: string | null; error?: string } {
-  const raw = cell.value;
-  if (raw === null || raw === undefined || raw === "") return { value: null };
-  if (raw instanceof Date) {
-    return { value: `${pad2(raw.getUTCHours())}:${pad2(raw.getUTCMinutes())}` };
-  }
-  if (typeof raw === "number" && raw >= 0 && raw < 1) {
-    const totalMinutes = Math.round(raw * 24 * 60);
-    const h = Math.floor(totalMinutes / 60) % 24;
-    const m = totalMinutes % 60;
-    return { value: `${pad2(h)}:${pad2(m)}` };
-  }
-  const text = cellToString(cell);
-  if (!text) return { value: null };
-  const match = TIME_RE.exec(text);
-  if (!match) return { value: null, error: `Giờ mục tiêu "${text}" không hợp lệ (HH:mm)` };
-  return { value: `${pad2(Number(match[1]))}:${match[2]}` };
 }
 
 function parseYesNo(text: string): boolean {
@@ -364,7 +344,6 @@ export async function importExcelWorkbook(input: {
       ownerName: string;
       title: string;
       dueDate: string | null;
-      targetTime: string | null;
       ticketId: string | null;
       createBoardTask: boolean;
     };
@@ -373,7 +352,7 @@ export async function importExcelWorkbook(input: {
 
     for (let r = 2; r <= maxRow; r++) {
       const row = sheet.getRow(r);
-      if (isRowEmpty(row, 6)) continue;
+      if (isRowEmpty(row, 5)) continue;
 
       const memberRaw = cellToString(row.getCell(1));
       const title = cellToString(row.getCell(2));
@@ -382,10 +361,9 @@ export async function importExcelWorkbook(input: {
         continue;
       }
 
-      const timeParsed = parseTimeCell(row.getCell(3));
-      const ticketCodeRaw = cellToString(row.getCell(4)).toUpperCase();
-      const syncBoard = parseYesNo(cellToString(row.getCell(5)));
-      const dueParsed = parseDateCell(row.getCell(6));
+      const ticketCodeRaw = cellToString(row.getCell(3)).toUpperCase();
+      const syncBoard = parseYesNo(cellToString(row.getCell(4)));
+      const dueParsed = parseDateCell(row.getCell(5));
 
       const errors: string[] = [];
       if (!title) errors.push("Thiếu Nội dung công việc");
@@ -410,7 +388,6 @@ export async function importExcelWorkbook(input: {
       if (ownerId !== input.actorId && !canDaily) {
         errors.push("Chỉ Leader, PO hoặc Scrum Master được giao việc cho người khác");
       }
-      if (timeParsed.error) errors.push(timeParsed.error);
       if (dueParsed.error) errors.push(dueParsed.error);
       if (dueParsed.value && dueParsed.value < today) {
         errors.push("Hạn hoàn thành không được trước ngày hôm nay");
@@ -444,7 +421,6 @@ export async function importExcelWorkbook(input: {
           summary: `${ownerName} — ${title}`,
           detail: [
             dueParsed.value && dueParsed.value > today ? `Hạn ${dueParsed.value}` : null,
-            timeParsed.value ? `Mục tiêu ${timeParsed.value}` : null,
             ticketCodeRaw ? `Gắn ${ticketCodeRaw}` : null,
             createBoardTask ? "+ Tạo Task Board" : null,
           ]
@@ -456,7 +432,6 @@ export async function importExcelWorkbook(input: {
           ownerName,
           title,
           dueDate: dueParsed.value,
-          targetTime: timeParsed.value,
           ticketId,
           createBoardTask,
         });
@@ -471,7 +446,6 @@ export async function importExcelWorkbook(input: {
           ownerId: item.ownerId,
           title: item.title,
           dueDate: item.dueDate,
-          targetTime: item.targetTime,
           ticketId: item.ticketId,
           createBoardTask: item.createBoardTask,
         });

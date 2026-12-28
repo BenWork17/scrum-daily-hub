@@ -1,6 +1,28 @@
-import type { DailyBoardData } from "@/lib/domain/daily-data";
+import type { DailyBoardData, DailyCommitment, DailyMember } from "@/lib/domain/daily-data";
+
+function shortDate(dateStr: string): string {
+  return `${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}`;
+}
+
+function acceptedToday(member: DailyMember): DailyCommitment[] {
+  return member.commitments.filter(
+    (c) => c.status === "COMPLETED" || c.acceptanceStatus === "ACCEPTED",
+  );
+}
 
 export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string): string {
+  const acceptedByMember = new Map<string, DailyCommitment[]>();
+  let acceptedTotal = 0;
+  let doneTotal = 0;
+
+  for (const member of data.members) {
+    const items = acceptedToday(member);
+    acceptedByMember.set(member.id, items);
+    acceptedTotal += items.length;
+    doneTotal += items.filter((c) => c.status === "COMPLETED").length;
+  }
+  const openTotal = Math.max(0, acceptedTotal - doneTotal);
+
   const hasBlocker = data.members.some((m) =>
     m.issues.some((i) => i.severity === "BLOCKER")
   );
@@ -15,44 +37,36 @@ export function formatMentorDailySummary(data: DailyBoardData, shareUrl: string)
     `🔗 Xem chi tiết: ${shareUrl}`,
     "",
     "1️⃣ Tổng quan hôm nay",
-    `• Quân số: ${data.stats.attendance}/${data.stats.memberCount} check-in | Cam kết hôm nay: ${data.stats.commitments} việc`,
+    `• Quân số: ${data.stats.attendance}/${data.stats.memberCount} check-in | Việc Dev đã nhận hôm nay: ${acceptedTotal} việc (${doneTotal} xong, ${openTotal} chưa xong)`,
     `• Trạng thái chung: ${overallStatus}`,
     "",
-    "2️⃣ Việc của team hôm nay",
+    "2️⃣ Việc của team hôm nay (chỉ tính việc Dev đã nhận)",
   ];
 
   if (data.members.length === 0) {
     lines.push("• Chưa có thành viên");
   } else {
     for (const member of data.members) {
-      const doneText =
+      const doneYesterday =
         member.done.length > 0
           ? member.done.map((d) => (d.code ? `[${d.code}] ${d.title}` : d.title)).join("; ")
           : "Chưa có";
-      const todoText =
-        member.commitments.length > 0
-          ? member.commitments
+
+      const accepted = acceptedByMember.get(member.id) ?? [];
+      const todayText =
+        accepted.length > 0
+          ? accepted
               .map((c) => {
-                const prefix =
-                  c.status === "COMPLETED"
-                    ? "[x] "
-                    : c.acceptanceStatus === "PENDING_ACCEPT"
-                      ? "[chờ nhận] "
-                      : c.acceptanceStatus === "NEGOTIATING"
-                        ? `[xin gia hạn → ${c.requestedDueDate?.slice(8, 10)}/${c.requestedDueDate?.slice(5, 7)}] `
-                        : "";
-                const duePart = c.isMultiDay
-                  ? ` · hạn ${c.dueDate.slice(8, 10)}/${c.dueDate.slice(5, 7)}`
-                  : "";
-                const time = c.targetTime ? ` (mục tiêu ${c.targetTime}${duePart})` : duePart ? ` (${duePart.slice(3)})` : "";
-                return `${prefix}${c.title}${time}`;
+                const tag = c.status === "COMPLETED" ? "[Đã xong]" : "[Chưa xong]";
+                const due = c.isMultiDay ? ` (hạn ${shortDate(c.dueDate)})` : "";
+                return `${tag} ${c.title}${due}`;
               })
               .join("; ")
-          : "Chưa giao việc";
+          : "Chưa nhận việc nào trong hôm nay";
 
       lines.push(`• ${member.name} (${member.roleLabel}):`);
-      lines.push(`  - Đã xong (hôm qua): ${doneText}`);
-      lines.push(`  - Hôm nay làm: ${todoText}`);
+      lines.push(`  - Đã xong (hôm qua): ${doneYesterday}`);
+      lines.push(`  - Hôm nay làm: ${todayText}`);
     }
   }
 

@@ -110,11 +110,10 @@ describe("Leader giao việc Daily", () => {
       actorId: leader.id,
       ownerId: dev.id,
       title: "Hoàn thành API đăng nhập",
-      targetTime: "16:00",
     });
     expect(created.status).toBe("PLANNED");
-    expect(created.targetTime).toBe("16:00");
     expect(created.ownerId).toBe(dev.id);
+    expect(created.dueDate).toBe(created.workDate);
 
     const session = await prisma.dailySession.findFirst({
       where: { sprintId: sprint.id, date: created.workDate },

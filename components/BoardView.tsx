@@ -37,6 +37,7 @@ const STATUS_OPTIONS = [
 ];
 
 const COLUMN_KEYS = new Set(STATUS_OPTIONS.map((o) => o.value));
+const UNASSIGNED_KEY = "__UNASSIGNED__";
 
 function findColumnKey(columns: BoardColumn[], id: string): string | null {
   if (COLUMN_KEYS.has(id)) return id;
@@ -52,6 +53,14 @@ function findTicket(columns: BoardColumn[], id: string): BoardTicket | null {
     if (found) return found;
   }
   return null;
+}
+
+function filterTicketsByAssignees(tickets: BoardTicket[], selected: string[]): BoardTicket[] {
+  if (selected.length === 0) return tickets;
+  return tickets.filter((ticket) => {
+    const key = ticket.assigneeId ?? UNASSIGNED_KEY;
+    return selected.includes(key);
+  });
 }
 
 function TicketCardBody({
@@ -188,6 +197,7 @@ function DroppableColumn({
   column,
   isOverColumn,
   busyId,
+  isFiltered,
   onQuickStatus,
   onEdit,
   onReport,
@@ -195,6 +205,7 @@ function DroppableColumn({
   column: BoardColumn;
   isOverColumn: boolean;
   busyId: string | null;
+  isFiltered: boolean;
   onQuickStatus: (ticket: BoardTicket, nextStatus: string) => void;
   onEdit: (ticket: BoardTicket) => void;
   onReport: (ticket: BoardTicket) => void;
@@ -223,7 +234,11 @@ function DroppableColumn({
         <div className="col-cards">
           {column.tickets.length === 0 && (
             <div className="bcard bcard-empty">
-              {highlight ? "Thả thẻ vào đây" : "Chưa có ticket"}
+              {highlight
+                ? "Thả thẻ vào đây"
+                : isFiltered
+                  ? "Không có thẻ khớp bộ lọc"
+                  : "Chưa có ticket"}
             </div>
           )}
 
@@ -246,6 +261,7 @@ function DroppableColumn({
 export function BoardView({ data }: { data: BoardData }) {
   const router = useRouter();
   const [columns, setColumns] = useState<BoardColumn[]>(data.columns);
+  const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overColumnKey, setOverColumnKey] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
@@ -265,6 +281,19 @@ export function BoardView({ data }: { data: BoardData }) {
   );
 
   const activeTicket = activeId ? findTicket(columns, activeId) : null;
+  const allTickets = columns.flatMap((col) => col.tickets);
+  const filteredColumns = columns.map((col) => ({
+    ...col,
+    tickets: filterTicketsByAssignees(col.tickets, selectedAssignees),
+  }));
+  const visibleTicketsCount = filteredColumns.reduce((sum, col) => sum + col.tickets.length, 0);
+  const isFiltered = selectedAssignees.length > 0;
+
+  function toggleAssignee(id: string) {
+    setSelectedAssignees((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
 
   async function persistMove(
     ticket: BoardTicket,
@@ -360,8 +389,12 @@ export function BoardView({ data }: { data: BoardData }) {
       const moving = sourceCol.tickets.find((t) => t.id === activeTicketId);
       if (!moving) return prev;
 
-      const overTicketIdx = targetCol.tickets.findIndex((t) => t.id === overId);
-      const insertIndex = overTicketIdx >= 0 ? overTicketIdx : targetCol.tickets.length;
+      // Nếu đang lọc, chèn vào đúng vị trí tương ứng với thẻ đích trong danh sách hiển thị
+      let insertIndex = targetCol.tickets.length;
+      if (!COLUMN_KEYS.has(overId)) {
+        const fullOverIdx = targetCol.tickets.findIndex((t) => t.id === overId);
+        if (fullOverIdx >= 0) insertIndex = fullOverIdx;
+      }
 
       return prev.map((col) => {
         if (col.key === sourceColKey) {
@@ -402,11 +435,22 @@ export function BoardView({ data }: { data: BoardData }) {
     if (currentColKey === overColKey && activeTicketId !== overId && !COLUMN_KEYS.has(overId)) {
       const col = columns.find((c) => c.key === currentColKey);
       if (col) {
-        const oldIndex = col.tickets.findIndex((t) => t.id === activeTicketId);
-        const newIndex = col.tickets.findIndex((t) => t.id === overId);
+        const visible = filterTicketsByAssignees(col.tickets, selectedAssignees);
+        const oldIndex = visible.findIndex((t) => t.id === activeTicketId);
+        const newIndex = visible.findIndex((t) => t.id === overId);
         if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
+          const reorderedVisible = arrayMove(visible, oldIndex, newIndex);
+          const visibleIds = new Set(visible.map((t) => t.id));
+          const slotIndices: number[] = [];
+          col.tickets.forEach((t, idx) => {
+            if (visibleIds.has(t.id)) slotIndices.push(idx);
+          });
+          const nextFullTickets = [...col.tickets];
+          slotIndices.forEach((fullIdx, visibleIdx) => {
+            nextFullTickets[fullIdx] = reorderedVisible[visibleIdx];
+          });
           finalColumns = columns.map((c) =>
-            c.key === currentColKey ? { ...c, tickets: arrayMove(c.tickets, oldIndex, newIndex) } : c,
+            c.key === currentColKey ? { ...c, tickets: nextFullTickets } : c,
           );
           setColumns(finalColumns);
         }
@@ -428,6 +472,7 @@ export function BoardView({ data }: { data: BoardData }) {
     const movedTicket = findTicket(finalColumns, activeTicketId);
     if (!movedTicket) return;
 
+    // Gửi toàn bộ thứ tự cột (gồm cả thẻ đang ẩn bởi bộ lọc) để không phá thứ tự thật
     void persistMove(
       movedTicket,
       currentColKey,
@@ -449,6 +494,7 @@ export function BoardView({ data }: { data: BoardData }) {
   const openTickets = columns
     .filter((c) => c.key !== "DONE")
     .reduce((sum, c) => sum + c.tickets.length, 0);
+  const unassignedCount = allTickets.filter((t) => !t.assigneeId).length;
 
   return (
     <>
@@ -489,6 +535,61 @@ export function BoardView({ data }: { data: BoardData }) {
         </div>
       </div>
 
+      <div className="board-filter-bar" role="region" aria-label="Bộ lọc người làm trên Sprint Board">
+        <div className="board-filter-head">
+          <span className="board-filter-label">Lọc theo người làm</span>
+          <span className="muted" style={{ fontSize: 11 }}>
+            {isFiltered
+              ? `Đang hiện ${visibleTicketsCount}/${allTickets.length} thẻ · bấm nhiều người để xem nhóm`
+              : "Chọn 1 hoặc nhiều người để bớt rối mắt"}
+          </span>
+          {isFiltered && (
+            <button
+              className="btn ghost sm"
+              type="button"
+              onClick={() => setSelectedAssignees([])}
+            >
+              Xóa lọc
+            </button>
+          )}
+        </div>
+        <div className="board-filter-chips" role="group" aria-label="Chọn thành viên để lọc">
+          <button
+            type="button"
+            className={`filter-chip${!isFiltered ? " is-active" : ""}`}
+            aria-pressed={!isFiltered}
+            onClick={() => setSelectedAssignees([])}
+          >
+            Tất cả ({allTickets.length})
+          </button>
+          {data.members.map((member) => {
+            const active = selectedAssignees.includes(member.id);
+            const count = allTickets.filter((t) => t.assigneeId === member.id).length;
+            return (
+              <button
+                key={member.id}
+                type="button"
+                className={`filter-chip${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                onClick={() => toggleAssignee(member.id)}
+              >
+                {member.name} ({count})
+              </button>
+            );
+          })}
+          {unassignedCount > 0 && (
+            <button
+              type="button"
+              className={`filter-chip${selectedAssignees.includes(UNASSIGNED_KEY) ? " is-active" : ""}`}
+              aria-pressed={selectedAssignees.includes(UNASSIGNED_KEY)}
+              onClick={() => toggleAssignee(UNASSIGNED_KEY)}
+            >
+              Chưa giao ({unassignedCount})
+            </button>
+          )}
+        </div>
+      </div>
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -498,12 +599,13 @@ export function BoardView({ data }: { data: BoardData }) {
         onDragCancel={handleDragCancel}
       >
         <div className="board">
-          {columns.map((column) => (
+          {filteredColumns.map((column) => (
             <DroppableColumn
               key={column.key}
               column={column}
               isOverColumn={overColumnKey === column.key}
               busyId={busyId}
+              isFiltered={isFiltered}
               onQuickStatus={quickStatus}
               onEdit={(ticket) => setDialog({ mode: "edit", ticket })}
               onReport={(ticket) => setReportTicket(ticket)}

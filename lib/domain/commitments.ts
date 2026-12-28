@@ -4,13 +4,13 @@ import { canManageDaily, canManageSprintScope, getMembership } from "@/lib/domai
 import { nextTicketCode } from "@/lib/domain/tickets";
 import { currentWorkDate, formatDate, parseDate } from "@/lib/working-time";
 
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Leader/PO/SM giao việc Daily cho một thành viên (hoặc thành viên tự thêm cho mình).
  * Hỗ trợ việc nhiều ngày qua `dueDate` (>= ngày giao). Khi giao cho người khác, trạng thái
  * nhận việc là `PENDING_ACCEPT` để Dev xác nhận hoặc báo rủi ro xin thêm thời gian.
+ * Deadline chỉ theo ngày hoàn thành (`dueDate`), không dùng giờ mục tiêu.
  */
 export async function createCommitment(input: {
   projectId: string;
@@ -18,7 +18,6 @@ export async function createCommitment(input: {
   ownerId: string;
   title?: string | null;
   dueDate?: string | null;
-  targetTime?: string | null;
   ticketId?: string | null;
   createBoardTask?: boolean;
 }) {
@@ -42,11 +41,6 @@ export async function createCommitment(input: {
   const title = (input.title ?? "").trim();
   if (!title) throw new DomainError("Cần nhập nội dung công việc", 400);
   if (title.length > 200) throw new DomainError("Nội dung công việc tối đa 200 ký tự", 400);
-
-  const targetTime = (input.targetTime ?? "").trim();
-  if (targetTime && !TIME_RE.test(targetTime)) {
-    throw new DomainError("Giờ mục tiêu phải có dạng HH:mm", 400);
-  }
 
   const holidays = new Set(project.holidays.map((h) => h.date));
   const today = currentWorkDate(new Date(), holidays);
@@ -80,9 +74,15 @@ export async function createCommitment(input: {
   if (linkedTicketId) {
     const ticket = await prisma.ticket.findFirst({
       where: { id: linkedTicketId, projectId: input.projectId },
-      select: { id: true },
+      select: { id: true, assigneeId: true },
     });
     if (!ticket) throw new DomainError("Ticket liên kết không thuộc dự án", 400);
+    if (ticket.assigneeId !== input.ownerId) {
+      await prisma.ticket.update({
+        where: { id: ticket.id },
+        data: { assigneeId: input.ownerId },
+      });
+    }
   } else if (input.createBoardTask) {
     const allowedScope = await canManageSprintScope(input.actorId, input.projectId);
     if (!allowedScope) {
@@ -129,7 +129,6 @@ export async function createCommitment(input: {
       workDate: today,
       dueDate: effectiveDueDate,
       title,
-      targetTime: targetTime || null,
       status: "PLANNED",
       acceptanceStatus: isSelfAssigned ? "ACCEPTED" : "PENDING_ACCEPT",
       acceptedAt: isSelfAssigned ? new Date() : null,

@@ -13,7 +13,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       status?: string | null;
       title?: string | null;
       dueDate?: string | null;
-      targetTime?: string | null;
     }>(request);
 
     const commitment = await updateCommitment(id, user.id, {
@@ -21,7 +20,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       status: body.status,
       title: body.title,
       dueDate: body.dueDate,
-      targetTime: body.targetTime,
     });
     return NextResponse.json({ ok: true, commitmentId: commitment.id });
   } catch (error) {

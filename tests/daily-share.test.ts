@@ -62,6 +62,49 @@ describe("daily share & mentor summary", () => {
     const { project, sprint, po, leader, dev } = await createBaseProject();
     const today = sprint.startDate;
 
+    const session = await prisma.dailySession.create({
+      data: { sprintId: sprint.id, date: today },
+    });
+    const devEntry = await prisma.dailyEntry.create({
+      data: { sessionId: session.id, memberId: dev.id },
+    });
+    await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: devEntry.id,
+        ownerId: dev.id,
+        workDate: today,
+        dueDate: today,
+        title: "Việc chưa nhận từ Lead",
+        status: "PLANNED",
+        acceptanceStatus: "PENDING_ACCEPT",
+      },
+    });
+    await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: devEntry.id,
+        ownerId: dev.id,
+        workDate: today,
+        dueDate: today,
+        title: "Việc Dev đã nhận và chưa xong",
+        status: "PLANNED",
+        acceptanceStatus: "ACCEPTED",
+        acceptedAt: new Date(),
+      },
+    });
+    await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: devEntry.id,
+        ownerId: dev.id,
+        workDate: today,
+        dueDate: today,
+        title: "Việc Dev đã nhận và đã xong",
+        status: "COMPLETED",
+        acceptanceStatus: "ACCEPTED",
+        acceptedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+
     const [leaderBoard, devBoard, poBoard] = await Promise.all([
       getDailyBoardData(makeCtx(leader.id, "LEADER", project, sprint, today)),
       getDailyBoardData(makeCtx(dev.id, "DEVELOPER", project, sprint, today)),
@@ -87,6 +130,10 @@ describe("daily share & mentor summary", () => {
     expect(summary).toContain("2️⃣ Việc của team hôm nay");
     expect(summary).toContain("3️⃣ Rủi ro (chưa xảy ra — đang theo dõi)");
     expect(summary).toContain("4️⃣ Vấn đề / Blocker (đã xảy ra — cần lưu ý hoặc nhờ mentor hỗ trợ)");
+    expect(summary).toContain("Việc Dev đã nhận hôm nay: 2 việc (1 xong, 1 chưa xong)");
+    expect(summary).toContain("[Chưa xong] Việc Dev đã nhận và chưa xong");
+    expect(summary).toContain("[Đã xong] Việc Dev đã nhận và đã xong");
+    expect(summary).not.toContain("Việc chưa nhận từ Lead");
 
     const shared = await getDailyShareBoardData(project.id, leaderBoard.today);
     expect(shared).not.toBeNull();

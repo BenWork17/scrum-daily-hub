@@ -61,7 +61,7 @@ describe("Rollover qua ngày", () => {
     expect(run?.createdIssuesCount).toBe(1);
   });
 
-  it("cam kết quá giờ mục tiêu ngay trong ngày tự động nhảy sang Issue (giữ liên kết Task)", async () => {
+  it("cam kết quá ngày hạn mới tự động nhảy sang Issue (giữ liên kết Task)", async () => {
     const { leader, dev, project, sprint } = await createBaseProject();
     const ticket = await createTicket({
       projectId: project.id,
@@ -78,42 +78,32 @@ describe("Rollover qua ngày", () => {
     const entry = await prisma.dailyEntry.create({
       data: { sessionId: session.id, memberId: dev.id },
     });
-    const missedToday = await prisma.dailyCommitment.create({
+    const dueToday = await prisma.dailyCommitment.create({
       data: {
         dailyEntryId: entry.id,
         ticketId: ticket.id,
         ownerId: dev.id,
         workDate: "2026-01-07",
+        dueDate: "2026-01-07",
         title: "Xong webhook thanh toán",
-        targetTime: "15:00",
-        status: "PLANNED",
-      },
-    });
-    const stillInTime = await prisma.dailyCommitment.create({
-      data: {
-        dailyEntryId: entry.id,
-        ownerId: dev.id,
-        workDate: "2026-01-07",
-        title: "Viết test cuối ngày",
-        targetTime: "17:00",
         status: "PLANNED",
       },
     });
 
-    // 15:10 giờ Việt Nam (+07:00)
-    const now1510 = new Date("2026-01-07T15:10:00+07:00");
-    const res = await runDayRollover(project.id, "2026-01-07", now1510);
-    expect(res.createdIssues).toBe(1);
+    // Trong chính ngày hạn (chưa quá ngày) chưa chuyển thành Issue
+    const sameDay = await runDayRollover(project.id, "2026-01-07");
+    expect(sameDay.createdIssues).toBe(0);
 
-    const updatedMissed = await prisma.dailyCommitment.findUnique({ where: { id: missedToday.id } });
-    const updatedOk = await prisma.dailyCommitment.findUnique({ where: { id: stillInTime.id } });
-    expect(updatedMissed?.status).toBe("MISSED_CARRIED_OVER");
-    expect(updatedOk?.status).toBe("PLANNED");
+    // Sang ngày hôm sau quá ngày hạn -> tự động chuyển thành Issue
+    const nextDay = await runDayRollover(project.id, "2026-01-08");
+    expect(nextDay.createdIssues).toBe(1);
 
-    const issues = await prisma.issue.findMany({ where: { sourceCommitmentId: missedToday.id } });
+    const updated = await prisma.dailyCommitment.findUnique({ where: { id: dueToday.id } });
+    expect(updated?.status).toBe("MISSED_CARRIED_OVER");
+    const issues = await prisma.issue.findMany({ where: { sourceCommitmentId: dueToday.id } });
     expect(issues).toHaveLength(1);
     expect(issues[0].ticketId).toBe(ticket.id);
-    expect(issues[0].title).toContain("15:00 hôm nay");
+    expect(issues[0].title).toContain("2026-01-07");
 
     // Báo rủi ro gắn với cam kết -> tự kế thừa ticketId; tạo Issue gắn trực tiếp với Task
     const risk = await createRisk({
@@ -121,11 +111,11 @@ describe("Rollover qua ngày", () => {
       sprintId: sprint.id,
       actorId: dev.id,
       ownerId: dev.id,
-      commitmentId: missedToday.id,
+      commitmentId: dueToday.id,
       title: "Sandbox đối tác không ổn định",
       mitigationPlan: "Báo Tech Lead dùng mock trước",
     });
-    expect(risk.commitmentId).toBe(missedToday.id);
+    expect(risk.commitmentId).toBe(dueToday.id);
     expect(risk.ticketId).toBe(ticket.id);
 
     const linkedIssue = await createUnplannedIssue({
@@ -138,6 +128,43 @@ describe("Rollover qua ngày", () => {
       severity: "BLOCKER",
     });
     expect(linkedIssue.ticketId).toBe(ticket.id);
+  });
+
+  it("đổi người làm ticket ở Backlog tự đồng bộ sang DailyCommitment và chờ người mới xác nhận", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const ticket = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Task đồng bộ người làm",
+      type: "TASK",
+      points: 2,
+      sprintId: sprint.id,
+      assigneeId: dev.id,
+    });
+    const commitment = await createCommitment({
+      projectId: project.id,
+      actorId: leader.id,
+      ownerId: dev.id,
+      title: "Task đồng bộ người làm",
+      ticketId: ticket.id,
+    });
+    const before = await prisma.dailyCommitment.findUnique({
+      where: { id: commitment.id },
+      include: { dailyEntry: true },
+    });
+    const sessionId = before!.dailyEntry.sessionId;
+
+    await updateTicket(ticket.id, leader.id, { assigneeId: leader.id });
+
+    const moved = await prisma.dailyCommitment.findUnique({
+      where: { id: commitment.id },
+      include: { dailyEntry: true },
+    });
+    expect(moved?.ownerId).toBe(leader.id);
+    expect(moved?.dailyEntry.memberId).toBe(leader.id);
+    expect(moved?.dailyEntry.sessionId).toBe(sessionId);
+    expect(moved?.acceptanceStatus).toBe("PENDING_ACCEPT");
+    expect(moved?.acceptedAt).toBeNull();
   });
 
   it("việc nhiều ngày + xác nhận nhận việc + báo rủi ro xin gia hạn + Lead duyệt hạn mới", async () => {

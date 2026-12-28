@@ -58,7 +58,6 @@ export type DailyCommitment = {
   dueDate: string;
   isMultiDay: boolean;
   suggestedExtensionDate: string;
-  targetTime: string | null;
   status: string;
   acceptanceStatus: "PENDING_ACCEPT" | "ACCEPTED" | "NEGOTIATING";
   requestedDueDate: string | null;
@@ -386,7 +385,6 @@ export async function getDailyBoardData(
         dueDate: resolvedDue,
         isMultiDay: resolvedDue > commitment.workDate,
         suggestedExtensionDate: nextWorkingDay(resolvedDue, holidays),
-        targetTime: commitment.targetTime,
         status: commitment.status,
         acceptanceStatus,
         requestedDueDate: commitment.requestedDueDate,

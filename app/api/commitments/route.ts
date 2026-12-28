@@ -11,7 +11,6 @@ export async function POST(request: Request) {
       ownerId?: string;
       title?: string | null;
       dueDate?: string | null;
-      targetTime?: string | null;
       ticketId?: string | null;
       createBoardTask?: boolean;
     }>(request);
@@ -25,7 +24,6 @@ export async function POST(request: Request) {
       ownerId: body.ownerId,
       title: body.title,
       dueDate: body.dueDate,
-      targetTime: body.targetTime,
       ticketId: body.ticketId,
       createBoardTask: Boolean(body.createBoardTask),
     });
