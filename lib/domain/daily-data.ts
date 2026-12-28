@@ -63,6 +63,7 @@ export type DailyCommitment = {
   requestedDueDate: string | null;
   negotiationNote: string | null;
   canAccept: boolean;
+  canRevertAccept: boolean;
   canReviewExtension: boolean;
   canToggle: boolean;
   canDelete: boolean;
@@ -396,13 +397,20 @@ export async function getDailyBoardData(
           commitment.status === "PLANNED" &&
           acceptanceStatus === "PENDING_ACCEPT" &&
           member.userId === user.userId,
+        canRevertAccept:
+          isToday &&
+          commitment.status === "PLANNED" &&
+          acceptanceStatus === "ACCEPTED" &&
+          (member.userId === user.userId || canManage),
         canReviewExtension:
           isToday &&
           commitment.status === "PLANNED" &&
           acceptanceStatus === "NEGOTIATING" &&
           canManage,
         canToggle:
-          canChange && (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
+          canChange &&
+          acceptanceStatus === "ACCEPTED" &&
+          (commitment.status === "PLANNED" || commitment.status === "COMPLETED"),
         canDelete: canChange && commitment.status !== "MISSED_CARRIED_OVER",
       };
     });

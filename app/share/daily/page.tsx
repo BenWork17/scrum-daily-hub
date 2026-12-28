@@ -138,16 +138,19 @@ export default async function DailySharePage({
                 ) : (
                   member.commitments.map((c) => {
                     const done = c.status === "COMPLETED";
+                    const hasAccepted = c.acceptanceStatus === "ACCEPTED";
                     return (
-                      <div className={`card commit${done ? " is-done" : ""}`} key={c.id}>
+                      <div className={`card commit${done ? " is-done" : ""}${!hasAccepted ? " is-unaccepted" : ""}`} key={c.id}>
                         <div className="commit-row">
-                          <span className="check" aria-hidden="true">
-                            {done && (
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="m5 12.5 4.5 4.5L19 7" />
-                              </svg>
-                            )}
-                          </span>
+                          {hasAccepted && (
+                            <span className="check" aria-hidden="true">
+                              {done && (
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="m5 12.5 4.5 4.5L19 7" />
+                                </svg>
+                              )}
+                            </span>
+                          )}
                           <span className="t">{c.title}</span>
                         </div>
                         {(c.code || c.isMultiDay || c.acceptanceStatus !== "ACCEPTED") && (

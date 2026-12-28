@@ -344,7 +344,7 @@ function MemberRow({
 
   async function commitmentAction(
     commitment: DailyCommitment,
-    action: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION",
+    action: "ACCEPT" | "UNACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION",
     successMsg: string,
   ) {
     if (busyCommitment) return;
@@ -464,27 +464,30 @@ function MemberRow({
         ) : (
           member.commitments.map((commitment) => {
             const done = commitment.status === "COMPLETED";
+            const hasAccepted = commitment.acceptanceStatus === "ACCEPTED";
             const isPending = !done && commitment.acceptanceStatus === "PENDING_ACCEPT";
             const isNegotiating = !done && commitment.acceptanceStatus === "NEGOTIATING";
             return (
               <div
-                className={`card commit${done ? " is-done" : ""}${isPending ? " is-pending" : ""}${isNegotiating ? " is-negotiating" : ""}`}
+                className={`card commit${done ? " is-done" : ""}${isPending ? " is-pending" : ""}${isNegotiating ? " is-negotiating" : ""}${!hasAccepted ? " is-unaccepted" : ""}`}
                 key={commitment.id}
               >
                 <div className="commit-row">
-                  <button
-                    className="check"
-                    type="button"
-                    aria-pressed={done}
-                    aria-label={`Đánh dấu hoàn thành: ${commitment.title}`}
-                    disabled={!commitment.canToggle || busyCommitment === commitment.id}
-                    title={commitment.canToggle ? undefined : "Chỉ chủ cam kết hoặc Scrum Master/Leader được cập nhật"}
-                    onClick={() => void toggleCommitment(commitment)}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m5 12.5 4.5 4.5L19 7" />
-                    </svg>
-                  </button>
+                  {hasAccepted && (
+                    <button
+                      className="check"
+                      type="button"
+                      aria-pressed={done}
+                      aria-label={`Đánh dấu hoàn thành: ${commitment.title}`}
+                      disabled={!commitment.canToggle || busyCommitment === commitment.id}
+                      title={commitment.canToggle ? undefined : "Chỉ chủ cam kết hoặc Scrum Master/Leader được cập nhật"}
+                      onClick={() => void toggleCommitment(commitment)}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m5 12.5 4.5 4.5L19 7" />
+                      </svg>
+                    </button>
+                  )}
                   <span className="t">{commitment.title}</span>
                 </div>
                 <div className="meta">
@@ -522,6 +525,23 @@ function MemberRow({
                       }
                     >
                       ! Báo rủi ro / Xin hạn
+                    </button>
+                  )}
+                  {commitment.canRevertAccept && (
+                    <button
+                      className="card-action-link commit-revert-btn"
+                      type="button"
+                      title="Bấm nhầm nhận việc? Trả công việc về trạng thái chờ Dev xác nhận ban đầu"
+                      disabled={busyCommitment === commitment.id}
+                      onClick={() =>
+                        void commitmentAction(
+                          commitment,
+                          "UNACCEPT",
+                          `Đã trả “${commitment.title}” về trạng thái chờ Dev xác nhận.`,
+                        )
+                      }
+                    >
+                      {busyCommitment === commitment.id ? "…" : "↺ Trả về chờ xác nhận"}
                     </button>
                   )}
                   {commitment.canDelete && (

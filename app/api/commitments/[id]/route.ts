@@ -9,7 +9,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!user) return unauthorized();
     const { id } = await params;
     const body = await readJson<{
-      action?: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
+      action?: "ACCEPT" | "UNACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
       status?: string | null;
       title?: string | null;
       dueDate?: string | null;

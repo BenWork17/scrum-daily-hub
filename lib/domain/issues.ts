@@ -219,6 +219,7 @@ export async function updateIssue(
 /**
  * Cập nhật cam kết:
  * - action="ACCEPT": Dev xác nhận nhận việc Lead giao (PENDING_ACCEPT -> ACCEPTED).
+ * - action="UNACCEPT": Hoàn tác nhận việc khi bấm nhầm, đưa cam kết về lại PENDING_ACCEPT (chưa hoàn thành).
  * - action="APPROVE_EXTENSION": Lead/PO/SM duyệt gia hạn theo ngày Dev xin (hoặc ngày Lead chốt) & đồng bộ Ticket.targetDueDate.
  * - action="REJECT_EXTENSION": Lead/PO/SM giữ hạn cũ (hoặc đặt hạn mới) và gửi lại cho Dev xác nhận.
  * - status/title/dueDate: cập nhật thông thường.
@@ -227,7 +228,7 @@ export async function updateCommitment(
   commitmentId: string,
   actorId: string,
   input: {
-    action?: "ACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
+    action?: "ACCEPT" | "UNACCEPT" | "APPROVE_EXTENSION" | "REJECT_EXTENSION" | null;
     status?: string | null;
     title?: string | null;
     dueDate?: string | null;
@@ -281,6 +282,21 @@ export async function updateCommitment(
       data: {
         acceptanceStatus: "ACCEPTED",
         acceptedAt: new Date(),
+        requestedDueDate: null,
+        negotiationNote: null,
+      },
+    });
+  }
+
+  if (input.action === "UNACCEPT") {
+    if (commitment.status !== "PLANNED") {
+      throw new DomainError("Chỉ hoàn tác nhận việc khi cam kết chưa hoàn thành", 409);
+    }
+    return prisma.dailyCommitment.update({
+      where: { id: commitmentId },
+      data: {
+        acceptanceStatus: "PENDING_ACCEPT",
+        acceptedAt: null,
         requestedDueDate: null,
         negotiationNote: null,
       },
@@ -348,6 +364,9 @@ export async function updateCommitment(
     }
     if (input.status === "OPEN") {
       throw new DomainError("Trạng thái không hợp lệ", 400);
+    }
+    if (input.status === "COMPLETED" && commitment.acceptanceStatus !== "ACCEPTED") {
+      throw new DomainError("Cần Dev xác nhận nhận việc trước khi đánh dấu hoàn thành", 409);
     }
     data.status = input.status;
     data.completedAt = input.status === "COMPLETED" ? new Date() : null;

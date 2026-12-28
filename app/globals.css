@@ -520,6 +520,11 @@ svg{display:block}
 .assign-bar input[type="date"]{width:132px}
 .commit.is-pending{border-color:#c7d2fe;background:#f8faff}
 .commit.is-negotiating{border-color:var(--amber-line);background:#fffdf5}
+.commit.is-unaccepted .meta,
+.commit.is-unaccepted .commit-actions-row,
+.commit.is-unaccepted .commit-negotiate-box{margin-left:0}
+.commit-revert-btn{color:var(--muted)}
+.commit-revert-btn:hover{color:var(--indigo)}
 .commit-actions-row{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 0 22px}
 .commit-actions-row .btn.sm{height:24px;padding:0 8px;font-size:10.5px}
 .commit-negotiate-box{margin:6px 0 0 22px;padding:6px 8px;border-radius:7px;background:var(--amber-bg);border:1px solid var(--amber-line)}
