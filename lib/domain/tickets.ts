@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canManageSprintScope, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
-import { formatDate, parseDate } from "@/lib/working-time";
+import { currentWorkDate, formatDate, parseDate } from "@/lib/working-time";
 
 const TICKET_TYPES = ["STORY", "TASK", "BUG", "IMPROVEMENT"];
 const TICKET_STATUSES = ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
@@ -95,15 +95,21 @@ function sameIds(a: string[], b: string[]): boolean {
  */
 async function syncTicketCommitmentsForAssignees(
   tx: Prisma.TransactionClient,
-  ticket: { id: string; projectId: string },
+  ticket: { id: string; projectId: string; title: string; targetDueDate: string | null; sprintId: string | null },
   nextAssigneeIds: string[],
+  actorId?: string,
 ) {
-  const existing = await tx.dailyCommitment.findMany({
-    where: { ticketId: ticket.id, status: "PLANNED" },
-    include: { dailyEntry: { select: { sessionId: true } } },
-    orderBy: { createdAt: "asc" },
+  const project = await tx.project.findUnique({
+    where: { id: ticket.projectId },
+    include: { holidays: true },
   });
-  if (existing.length === 0) return;
+  const holidays = new Set((project?.holidays ?? []).map((h) => h.date));
+  const today = currentWorkDate(new Date(), holidays);
+  const activeSprint = await tx.sprint.findFirst({
+    where: { projectId: ticket.projectId, status: "ACTIVE" },
+    orderBy: { startDate: "asc" },
+  });
+  const canDaily = Boolean(activeSprint && ticket.sprintId === activeSprint.id);
 
   const members = await tx.projectMember.findMany({
     where: { projectId: ticket.projectId, userId: { in: nextAssigneeIds } },
@@ -114,6 +120,46 @@ async function syncTicketCommitmentsForAssignees(
   );
   const targetOwners = nextAssigneeIds.filter((id) => dailyEligible.has(id));
 
+  const existing = await tx.dailyCommitment.findMany({
+    where: { ticketId: ticket.id, status: "PLANNED" },
+    include: { dailyEntry: { select: { sessionId: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+
+  // Ticket đã được giao nhưng chưa có DailyCommitment nào -> tự tạo để Dev thấy trong Daily hôm nay
+  if (existing.length === 0) {
+    if (!canDaily || !activeSprint || targetOwners.length === 0) return;
+    const dueDate =
+      ticket.targetDueDate && ticket.targetDueDate >= today ? ticket.targetDueDate : today;
+    const session = await tx.dailySession.upsert({
+      where: { sprintId_date: { sprintId: activeSprint.id, date: today } },
+      update: {},
+      create: { sprintId: activeSprint.id, date: today },
+    });
+    for (const ownerId of targetOwners) {
+      const entry = await tx.dailyEntry.upsert({
+        where: { sessionId_memberId: { sessionId: session.id, memberId: ownerId } },
+        update: {},
+        create: { sessionId: session.id, memberId: ownerId },
+      });
+      const self = actorId === ownerId;
+      await tx.dailyCommitment.create({
+        data: {
+          dailyEntryId: entry.id,
+          ticketId: ticket.id,
+          ownerId,
+          workDate: today,
+          dueDate,
+          title: ticket.title,
+          status: "PLANNED",
+          acceptanceStatus: self ? "ACCEPTED" : "PENDING_ACCEPT",
+          acceptedAt: self ? new Date() : null,
+        },
+      });
+    }
+    return;
+  }
+
   const keptByOwner = new Map<string, (typeof existing)[number]>();
   const extras: typeof existing = [];
   for (const commitment of existing) {
@@ -121,6 +167,18 @@ async function syncTicketCommitmentsForAssignees(
       keptByOwner.set(commitment.ownerId, commitment);
     } else {
       extras.push(commitment);
+    }
+  }
+
+  // Cập nhật tiêu đề / hạn của commitment đang giữ nếu ticket đổi tên hoặc hạn
+  const nextDue =
+    ticket.targetDueDate && ticket.targetDueDate >= today ? ticket.targetDueDate : null;
+  for (const commitment of keptByOwner.values()) {
+    if (commitment.title !== ticket.title || (nextDue && commitment.dueDate !== nextDue)) {
+      await tx.dailyCommitment.update({
+        where: { id: commitment.id },
+        data: { title: ticket.title, ...(nextDue ? { dueDate: nextDue } : {}) },
+      });
     }
   }
 
@@ -181,7 +239,7 @@ async function syncTicketCommitmentsForAssignees(
         ownerId,
         workDate: template.workDate,
         dueDate: template.dueDate ?? template.workDate,
-        title: template.title,
+        title: ticket.title,
         status: "PLANNED",
         acceptanceStatus: "PENDING_ACCEPT",
         acceptedAt: null,
@@ -247,28 +305,45 @@ export async function createTicket(input: {
   const type = TICKET_TYPES.includes(input.type ?? "") ? (input.type as string) : "STORY";
   const code = await nextTicketCode(input.projectId);
 
-  return prisma.ticket.create({
-    data: {
-      projectId: input.projectId,
-      sprintId,
-      code,
-      title,
-      description: input.description?.trim() || null,
-      type,
-      status: sprintId ? "TODO" : "BACKLOG",
-      assigneeId: assigneeIds[0] ?? null,
-      requiresPr: type !== "IMPROVEMENT",
-      targetDueDate,
-      acceptanceCriteria: {
-        create: acList
-          .filter((text) => text.length > 0)
-          .map((text, index) => ({ text, order: index })),
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.ticket.create({
+      data: {
+        projectId: input.projectId,
+        sprintId,
+        code,
+        title,
+        description: input.description?.trim() || null,
+        type,
+        status: sprintId ? "TODO" : "BACKLOG",
+        assigneeId: assigneeIds[0] ?? null,
+        requiresPr: type !== "IMPROVEMENT",
+        targetDueDate,
+        acceptanceCriteria: {
+          create: acList
+            .filter((text) => text.length > 0)
+            .map((text, index) => ({ text, order: index })),
+        },
+        assignees: {
+          create: assigneeIds.map((userId) => ({ userId })),
+        },
       },
-      assignees: {
-        create: assigneeIds.map((userId) => ({ userId })),
-      },
-    },
-    include: { acceptanceCriteria: true, assignees: true },
+      include: { acceptanceCriteria: true, assignees: true },
+    });
+    if (assigneeIds.length > 0) {
+      await syncTicketCommitmentsForAssignees(
+        tx,
+        {
+          id: created.id,
+          projectId: created.projectId,
+          title: created.title,
+          targetDueDate: created.targetDueDate,
+          sprintId: created.sprintId,
+        },
+        assigneeIds,
+        input.actorId,
+      );
+    }
+    return created;
   });
 }
 
@@ -563,7 +638,23 @@ export async function updateTicket(
     }
 
     if (assigneesChanged) {
-      await syncTicketCommitmentsForAssignees(tx, ticket, nextAssigneeIds);
+      const finalTitle = typeof data.title === "string" ? data.title : ticket.title;
+      const finalDue =
+        data.targetDueDate !== undefined
+          ? (data.targetDueDate as string | null)
+          : ticket.targetDueDate;
+      await syncTicketCommitmentsForAssignees(
+        tx,
+        {
+          id: ticket.id,
+          projectId: ticket.projectId,
+          title: finalTitle,
+          targetDueDate: finalDue,
+          sprintId: nextSprintId,
+        },
+        nextAssigneeIds,
+        actorId,
+      );
     }
 
     return tx.ticket.findUniqueOrThrow({

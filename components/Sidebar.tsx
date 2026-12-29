@@ -49,14 +49,13 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    href: "/retro",
-    label: "Demo & Retro",
+    href: "/schedule",
+    label: "Master Schedule",
     icon: (
       <>
-        <path d="M20 11a8 8 0 0 0-14.7-3.6L4 9" />
-        <path d="M4 4v5h5" />
-        <path d="M4 13a8 8 0 0 0 14.7 3.6L20 15" />
-        <path d="M20 20v-5h-5" />
+        <rect x="3" y="5" width="18" height="16" rx="3" />
+        <path d="M8 3v4M16 3v4M3 10h18" />
+        <path d="M8 14h2M14 14h2M8 17.5h2M14 17.5h2" />
       </>
     ),
   },

@@ -97,6 +97,23 @@ describe("CRUD Ticket (UI/Leader)", () => {
     expect(createdInActiveByLeader.status).toBe("TODO");
   });
 
+  it("giao ticket trong sprint đang chạy tự tạo DailyCommitment hôm nay cho Dev thấy ở Daily", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const ticket = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Việc giao cho Dev hiện trên Daily",
+      sprintId: sprint.id,
+      assigneeIds: [dev.id],
+    });
+
+    const commitments = await prisma.dailyCommitment.findMany({
+      where: { ticketId: ticket.id, ownerId: dev.id, status: "PLANNED" },
+    });
+    expect(commitments).toHaveLength(1);
+    expect(commitments[0].acceptanceStatus).toBe("PENDING_ACCEPT");
+  });
+
   it("xóa ticket: chỉ Leader/PO; ticket biến mất khỏi DB", async () => {
     const { leader, dev, project } = await createBaseProject();
     const ticket = await createTicket({
