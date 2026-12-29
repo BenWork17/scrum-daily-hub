@@ -104,7 +104,6 @@ describe("CRUD Sprint", () => {
         sprintId: sprint3.id,
         code: "T-1",
         title: "Ticket trong sprint",
-        points: 2,
         status: "TODO",
       },
     });

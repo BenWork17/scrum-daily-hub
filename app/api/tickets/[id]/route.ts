@@ -12,8 +12,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       title?: string | null;
       description?: string | null;
       type?: string | null;
-      points?: number | null;
       assigneeId?: string | null;
+      assigneeIds?: string[] | null;
       sprintId?: string | null;
       targetDueDate?: string | null;
       prUrl?: string | null;
@@ -30,8 +30,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       title: body.title,
       description: body.description,
       type: body.type,
-      points: body.points,
       assigneeId: body.assigneeId === undefined ? undefined : body.assigneeId,
+      assigneeIds: body.assigneeIds === undefined ? undefined : body.assigneeIds,
       sprintId: body.sprintId === undefined ? undefined : body.sprintId,
       targetDueDate: body.targetDueDate === undefined ? undefined : body.targetDueDate,
       prUrl: body.prUrl,

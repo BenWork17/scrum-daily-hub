@@ -21,7 +21,8 @@ export function BacklogView({ data }: { data: BacklogData }) {
   const [excelOpen, setExcelOpen] = useState(false);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
   const router = useRouter();
-  const progressPct = data.committedPoints > 0 ? Math.round((data.donePoints / data.committedPoints) * 100) : 0;
+  const progressPct =
+    data.totalTickets > 0 ? Math.round((data.doneTickets / data.totalTickets) * 100) : 0;
 
   async function removeTicket(ticket: BacklogTicket) {
     if (busyDeleteId) return;
@@ -56,7 +57,6 @@ export function BacklogView({ data }: { data: BacklogData }) {
                 <th scope="col">Mã</th>
                 <th scope="col">User Story</th>
                 <th scope="col">Tiến độ AC</th>
-                <th scope="col">Điểm</th>
                 <th scope="col">Trạng thái</th>
                 <th scope="col">Người làm</th>
                 <th scope="col">Hành động</th>
@@ -65,7 +65,7 @@ export function BacklogView({ data }: { data: BacklogData }) {
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={6} className="muted">
                     {emptyText}
                   </td>
                 </tr>
@@ -92,12 +92,9 @@ export function BacklogView({ data }: { data: BacklogData }) {
                       </div>
                     </td>
                     <td>
-                      <span className="chip">{row.points}</span>
-                    </td>
-                    <td>
                       <span className={`chip ${row.statusTone}`}>{row.statusLabel}</span>
                     </td>
-                    <td>{row.assigneeName ?? "—"}</td>
+                    <td>{row.assigneeNames.length > 0 ? row.assigneeNames.join(", ") : "—"}</td>
                     <td>
                       <div className="row-actions">
                         <button
@@ -174,8 +171,8 @@ export function BacklogView({ data }: { data: BacklogData }) {
             </div>
             <p className="goal-text">Mục tiêu: {data.sprintGoal}</p>
             <div className="kv">
-              <span>Đã cam kết</span>
-              <b>{data.committedPoints} điểm</b>
+              <span>Tổng ticket</span>
+              <b>{data.totalTickets} ticket</b>
             </div>
             <div className="kv">
               <span>Thời gian</span>
@@ -190,13 +187,11 @@ export function BacklogView({ data }: { data: BacklogData }) {
             </div>
             <div className="metrics" style={{ justifyContent: "flex-start" }}>
               <span>
-                Đã xong <b>{data.donePoints}/{data.committedPoints}</b> điểm
+                Đã xong <b>{data.doneTickets}/{data.totalTickets}</b> ticket
               </span>
             </div>
             <div className="note">
-              {data.velocityHint !== null
-                ? `Gợi ý từ velocity sprint trước: ${data.velocityHint} điểm. Giữ sprint vừa sức, ưu tiên luồng Daily trước.`
-                : "Chưa có sprint trước để tính velocity. Ước lượng thận trọng cho sprint đầu tiên."}
+              Giao 1 ticket cho nhiều người làm bằng cách tick chọn nhiều thành viên trong mục Người làm.
             </div>
           </div>
           <div className="panel">
@@ -205,7 +200,7 @@ export function BacklogView({ data }: { data: BacklogData }) {
             </div>
             <p className="form-hint">
               Mọi thành viên được sửa ticket; Leader/PO được xóa ticket và chuyển ticket vào/rời sprint đang chạy.
-              Ticket 5 điểm nên cân nhắc tách nhỏ; ticket 8 điểm phải tách trước khi vào sprint.
+              Một task có thể giao cho nhiều người làm cùng lúc.
             </p>
             <div className="form-hint" style={{ marginTop: 8 }}>
               {STATUS_LEGEND.map(([label, tone]) => (

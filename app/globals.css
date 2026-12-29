@@ -539,3 +539,15 @@ svg{display:block}
 .filter-chip{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--text-2);font-size:11.5px;font-weight:500;transition:background .15s,border-color .15s,color .15s}
 .filter-chip:hover{border-color:var(--indigo);color:var(--indigo)}
 .filter-chip.is-active{background:var(--indigo);border-color:var(--indigo);color:#fff}
+
+/* ---------- Multi-assignee & Multi-owner ---------- */
+.assignee-picker{display:flex;flex-wrap:wrap;gap:6px}
+.assignee-option{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:11.5px;cursor:pointer;user-select:none;transition:background .15s,border-color .15s,color .15s}
+.assignee-option input{width:14px;height:14px;accent-color:var(--indigo);margin:0}
+.assignee-option.is-selected{border-color:var(--indigo);background:var(--indigo-soft);color:#3730a3;font-weight:600}
+.assign-owners{display:flex;flex-wrap:wrap;gap:5px;max-width:100%}
+.assign-owner-chip{height:28px;padding:0 9px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--text-2);font-size:11px;font-weight:500;font-family:inherit;transition:background .15s,border-color .15s,color .15s}
+.assign-owner-chip:hover{border-color:var(--indigo);color:var(--indigo)}
+.assign-owner-chip.is-active{background:var(--indigo);border-color:var(--indigo);color:#fff}
+.bcard-assignees{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;margin-right:auto;min-width:0}
+.bcard-assignees .who{margin-right:0}

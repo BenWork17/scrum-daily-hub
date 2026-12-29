@@ -24,6 +24,7 @@ model User {
   issuesOwned     Issue[]                @relation("IssueOwner")
   issuesHelped    Issue[]                @relation("IssueHelper")
   assignedTickets Ticket[]               @relation("TicketAssignee")
+  ticketAssignments TicketAssignee[]
   reviewedTickets Ticket[]               @relation("TicketReviewer")
   retroCards      RetroCard[]
   retroVotes      RetroVote[]
@@ -128,7 +129,6 @@ model Ticket {
   description   String?
   type          String    @default("STORY") // STORY | TASK | BUG | IMPROVEMENT
   status        String    @default("BACKLOG") // BACKLOG | TODO | IN_PROGRESS | IN_REVIEW | DONE
-  points        Int       @default(0)
   assigneeId    String?
   reviewerId    String?
   requiresPr    Boolean   @default(true)
@@ -146,6 +146,7 @@ model Ticket {
   sprint             Sprint?               @relation(fields: [sprintId], references: [id], onDelete: SetNull)
   assignee           User?                 @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   reviewer           User?                 @relation("TicketReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  assignees          TicketAssignee[]
   acceptanceCriteria AcceptanceCriterion[]
   commitments        DailyCommitment[]
   risks              Risk[]
@@ -153,6 +154,18 @@ model Ticket {
   autoIssue          Issue?                @relation("TicketAutoIssue")
 
   @@unique([projectId, code])
+}
+
+model TicketAssignee {
+  id        String   @id @default(cuid())
+  ticketId  String
+  userId    String
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, userId])
+  @@index([userId])
 }
 
 model AcceptanceCriterion {
@@ -202,7 +215,6 @@ model DailyCommitment {
   workDate         String
   dueDate          String? // YYYY-MM-DD (mặc định = workDate nếu làm 1 ngày; lớn hơn workDate nếu việc nhiều ngày)
   title            String
-  targetTime       String?
   status           String    @default("PLANNED") // PLANNED | COMPLETED | MISSED_CARRIED_OVER
   acceptanceStatus String    @default("ACCEPTED") // PENDING_ACCEPT | ACCEPTED | NEGOTIATING
   acceptedAt       DateTime?

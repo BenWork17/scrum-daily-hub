@@ -1,9 +1,9 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canManageSprintScope, getMembership } from "@/lib/domain/rbac";
 import { DomainError } from "@/lib/domain/errors";
 import { formatDate, parseDate } from "@/lib/working-time";
 
-const TICKET_POINTS = [1, 2, 3, 5, 8];
 const TICKET_TYPES = ["STORY", "TASK", "BUG", "IMPROVEMENT"];
 const TICKET_STATUSES = ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
 const PR_STATUSES = ["OPEN", "CHANGES_REQUESTED", "APPROVED", "MERGED"];
@@ -49,16 +49,161 @@ export async function nextTicketCode(projectId: string): Promise<string> {
   return `SDH-${String(max + 1).padStart(2, "0")}`;
 }
 
-/** FR-05/FR-06/FR-08: tạo ticket, kiểm tra Story Point và khóa phạm vi sprint đang chạy. */
+async function normalizeAssigneeIds(
+  projectId: string,
+  input: { assigneeId?: string | null; assigneeIds?: string[] | null },
+  fallback: string[],
+): Promise<string[]> {
+  let ids: string[];
+  if (input.assigneeIds !== undefined) {
+    ids = Array.from(
+      new Set(
+        (input.assigneeIds ?? [])
+          .map((id) => (id ?? "").trim())
+          .filter(Boolean),
+      ),
+    );
+  } else if (input.assigneeId !== undefined) {
+    ids = input.assigneeId ? [input.assigneeId] : [];
+  } else {
+    ids = Array.from(new Set(fallback));
+  }
+
+  for (const userId of ids) {
+    const assignee = await prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId } },
+      select: { userId: true },
+    });
+    if (!assignee) throw new DomainError("Người được giao không thuộc dự án", 400);
+  }
+  return ids;
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sortedA = [...a].sort();
+  const sortedB = [...b].sort();
+  return sortedA.every((value, index) => value === sortedB[index]);
+}
+
+/**
+ * Đồng bộ DailyCommitment đang hoạt động theo danh sách người làm mới của Ticket:
+ * - Giữ commitment của người vẫn được giao
+ * - Chuyển commitment người bị bỏ sang người mới nếu thiếu slot
+ * - Tạo commitment mới nếu ticket đang có mặt ở Daily và có thêm người làm
+ * - Xóa commitment đang PLANNED của người không còn được giao
+ */
+async function syncTicketCommitmentsForAssignees(
+  tx: Prisma.TransactionClient,
+  ticket: { id: string; projectId: string },
+  nextAssigneeIds: string[],
+) {
+  const existing = await tx.dailyCommitment.findMany({
+    where: { ticketId: ticket.id, status: "PLANNED" },
+    include: { dailyEntry: { select: { sessionId: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (existing.length === 0) return;
+
+  const members = await tx.projectMember.findMany({
+    where: { projectId: ticket.projectId, userId: { in: nextAssigneeIds } },
+    select: { userId: true, role: true },
+  });
+  const dailyEligible = new Set(
+    members.filter((member) => member.role !== "PRODUCT_OWNER").map((member) => member.userId),
+  );
+  const targetOwners = nextAssigneeIds.filter((id) => dailyEligible.has(id));
+
+  const keptByOwner = new Map<string, (typeof existing)[number]>();
+  const extras: typeof existing = [];
+  for (const commitment of existing) {
+    if (targetOwners.includes(commitment.ownerId) && !keptByOwner.has(commitment.ownerId)) {
+      keptByOwner.set(commitment.ownerId, commitment);
+    } else {
+      extras.push(commitment);
+    }
+  }
+
+  const missing = targetOwners.filter((ownerId) => !keptByOwner.has(ownerId));
+  const toDelete: string[] = [];
+
+  for (const commitment of extras) {
+    const nextOwner = missing.shift();
+    if (!nextOwner) {
+      toDelete.push(commitment.id);
+      continue;
+    }
+    const newEntry = await tx.dailyEntry.upsert({
+      where: {
+        sessionId_memberId: {
+          sessionId: commitment.dailyEntry.sessionId,
+          memberId: nextOwner,
+        },
+      },
+      update: {},
+      create: {
+        sessionId: commitment.dailyEntry.sessionId,
+        memberId: nextOwner,
+      },
+    });
+    await tx.dailyCommitment.update({
+      where: { id: commitment.id },
+      data: {
+        ownerId: nextOwner,
+        dailyEntryId: newEntry.id,
+        acceptanceStatus: "PENDING_ACCEPT",
+        acceptedAt: null,
+        requestedDueDate: null,
+        negotiationNote: null,
+      },
+    });
+  }
+
+  const template = existing[0];
+  for (const ownerId of missing) {
+    const entry = await tx.dailyEntry.upsert({
+      where: {
+        sessionId_memberId: {
+          sessionId: template.dailyEntry.sessionId,
+          memberId: ownerId,
+        },
+      },
+      update: {},
+      create: {
+        sessionId: template.dailyEntry.sessionId,
+        memberId: ownerId,
+      },
+    });
+    await tx.dailyCommitment.create({
+      data: {
+        dailyEntryId: entry.id,
+        ticketId: ticket.id,
+        ownerId,
+        workDate: template.workDate,
+        dueDate: template.dueDate ?? template.workDate,
+        title: template.title,
+        status: "PLANNED",
+        acceptanceStatus: "PENDING_ACCEPT",
+        acceptedAt: null,
+      },
+    });
+  }
+
+  if (toDelete.length > 0) {
+    await tx.dailyCommitment.deleteMany({ where: { id: { in: toDelete } } });
+  }
+}
+
+/** Tạo ticket, kiểm tra khóa phạm vi sprint đang chạy và hỗ trợ giao nhiều người làm. */
 export async function createTicket(input: {
   projectId: string;
   actorId: string;
   title?: string | null;
   description?: string | null;
   type?: string | null;
-  points?: number | null;
   sprintId?: string | null;
   assigneeId?: string | null;
+  assigneeIds?: string[] | null;
   targetDueDate?: string | null;
   acceptanceCriteria?: string[] | string | null;
 }) {
@@ -67,11 +212,7 @@ export async function createTicket(input: {
 
   const title = (input.title ?? "").trim();
   if (!title) throw new DomainError("Cần nhập tiêu đề ticket", 400);
-
-  const points = Number(input.points ?? 0);
-  if (!TICKET_POINTS.includes(points)) {
-    throw new DomainError("Story Point phải là 1, 2, 3, 5 hoặc 8", 400);
-  }
+  if (title.length > 200) throw new DomainError("Tiêu đề ticket tối đa 200 ký tự", 400);
 
   let sprintId: string | null = input.sprintId || null;
   if (sprintId) {
@@ -82,14 +223,19 @@ export async function createTicket(input: {
       const allowed = await canManageSprintScope(input.actorId, input.projectId);
       if (!allowed) throw new DomainError("Chỉ Leader hoặc Product Owner được thêm ticket vào sprint đang chạy", 403);
     }
-    if (points === 8) throw new DomainError("Ticket 8 điểm phải được tách nhỏ trước khi đưa vào sprint", 400);
   }
 
-  if (input.assigneeId) {
-    const assignee = await prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: input.projectId, userId: input.assigneeId } },
-    });
-    if (!assignee) throw new DomainError("Người được giao không thuộc dự án", 400);
+  const assigneeIds = await normalizeAssigneeIds(input.projectId, input, []);
+
+  let targetDueDate: string | null = null;
+  if (input.targetDueDate !== undefined) {
+    const value = (input.targetDueDate ?? "").trim();
+    if (value) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || formatDate(parseDate(value)) !== value) {
+        throw new DomainError("Hạn chót không hợp lệ (YYYY-MM-DD)", 400);
+      }
+      targetDueDate = value;
+    }
   }
 
   const acList = Array.isArray(input.acceptanceCriteria)
@@ -98,9 +244,7 @@ export async function createTicket(input: {
         .split("\n")
         .map((line) => line.trim());
 
-  const type = ["STORY", "TASK", "BUG", "IMPROVEMENT"].includes(input.type ?? "")
-    ? (input.type as string)
-    : "STORY";
+  const type = TICKET_TYPES.includes(input.type ?? "") ? (input.type as string) : "STORY";
   const code = await nextTicketCode(input.projectId);
 
   return prisma.ticket.create({
@@ -112,21 +256,23 @@ export async function createTicket(input: {
       description: input.description?.trim() || null,
       type,
       status: sprintId ? "TODO" : "BACKLOG",
-      points,
-      assigneeId: input.assigneeId || null,
+      assigneeId: assigneeIds[0] ?? null,
       requiresPr: type !== "IMPROVEMENT",
-      targetDueDate: input.targetDueDate || null,
+      targetDueDate,
       acceptanceCriteria: {
         create: acList
           .filter((text) => text.length > 0)
           .map((text, index) => ({ text, order: index })),
       },
+      assignees: {
+        create: assigneeIds.map((userId) => ({ userId })),
+      },
     },
-    include: { acceptanceCriteria: true },
+    include: { acceptanceCriteria: true, assignees: true },
   });
 }
 
-/** FR-11/FR-13: cập nhật nội dung, trạng thái, sprint, PR, AC; chặn DONE khi AC/PR chưa đạt. */
+/** Cập nhật nội dung, trạng thái, sprint, người làm (nhiều người), PR, AC; chặn DONE khi AC/PR chưa đạt. */
 export async function updateTicket(
   ticketId: string,
   actorId: string,
@@ -135,8 +281,8 @@ export async function updateTicket(
     title?: string | null;
     description?: string | null;
     type?: string | null;
-    points?: number | null;
     assigneeId?: string | null;
+    assigneeIds?: string[] | null;
     sprintId?: string | null;
     targetDueDate?: string | null;
     prUrl?: string | null;
@@ -150,7 +296,7 @@ export async function updateTicket(
 ) {
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId },
-    include: { acceptanceCriteria: true },
+    include: { acceptanceCriteria: true, assignees: true },
   });
   if (!ticket) throw new DomainError("Không tìm thấy ticket", 404);
   const membership = await getMembership(actorId, ticket.projectId);
@@ -173,20 +319,22 @@ export async function updateTicket(
     if (!TICKET_TYPES.includes(input.type)) throw new DomainError("Loại ticket không hợp lệ", 400);
     data.type = input.type;
   }
-  if (input.assigneeId !== undefined) {
-    const assigneeId = input.assigneeId || null;
-    if (assigneeId) {
-      const assignee = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: ticket.projectId, userId: assigneeId } },
-      });
-      if (!assignee) throw new DomainError("Người được giao không thuộc dự án", 400);
-    }
-    data.assigneeId = assigneeId;
+
+  const currentAssigneeIds =
+    ticket.assignees.length > 0
+      ? ticket.assignees.map((item) => item.userId)
+      : ticket.assigneeId
+        ? [ticket.assigneeId]
+        : [];
+  const hasAssigneeInput = input.assigneeIds !== undefined || input.assigneeId !== undefined;
+  const nextAssigneeIds = hasAssigneeInput
+    ? await normalizeAssigneeIds(ticket.projectId, input, currentAssigneeIds)
+    : currentAssigneeIds;
+  const assigneesChanged = hasAssigneeInput && !sameIds(nextAssigneeIds, currentAssigneeIds);
+  if (hasAssigneeInput) {
+    data.assigneeId = nextAssigneeIds[0] ?? null;
   }
-  const nextAssigneeId =
-    input.assigneeId !== undefined ? input.assigneeId || null : ticket.assigneeId;
-  const assigneeChanged =
-    input.assigneeId !== undefined && nextAssigneeId !== ticket.assigneeId;
+
   if (input.targetDueDate !== undefined) {
     const value = (input.targetDueDate ?? "").trim();
     if (value) {
@@ -300,17 +448,6 @@ export async function updateTicket(
     }
   }
 
-  // ----- Points -----
-  const finalPoints =
-    input.points !== undefined && input.points !== null ? Number(input.points) : ticket.points;
-  if (!Number.isInteger(finalPoints) || !TICKET_POINTS.includes(finalPoints)) {
-    throw new DomainError("Story Point phải là 1, 2, 3, 5 hoặc 8", 400);
-  }
-  if (finalPoints === 8 && nextSprintId !== null) {
-    throw new DomainError("Ticket 8 điểm phải được tách nhỏ trước khi đưa vào sprint", 400);
-  }
-  if (finalPoints !== ticket.points) data.points = finalPoints;
-
   // ----- PR -----
   let nextPrStatus = ticket.prStatus;
   if (input.prStatus !== undefined) {
@@ -408,57 +545,31 @@ export async function updateTicket(
       Object.keys(data).length === 0
         ? await tx.ticket.findUniqueOrThrow({
             where: { id: ticketId },
-            include: { acceptanceCriteria: true },
+            include: { acceptanceCriteria: true, assignees: true },
           })
         : await tx.ticket.update({
             where: { id: ticketId },
             data,
-            include: { acceptanceCriteria: true },
+            include: { acceptanceCriteria: true, assignees: true },
           });
 
-    // Đồng bộ người làm sang DailyCommitment đang hoạt động khi đổi assignee của ticket
-    if (assigneeChanged && nextAssigneeId) {
-      const newMember = await tx.projectMember.findUnique({
-        where: {
-          projectId_userId: { projectId: ticket.projectId, userId: nextAssigneeId },
-        },
-      });
-      if (newMember && newMember.role !== "PRODUCT_OWNER") {
-        const linkedCommitments = await tx.dailyCommitment.findMany({
-          where: { ticketId, status: "PLANNED" },
-          include: { dailyEntry: { select: { sessionId: true } } },
+    if (hasAssigneeInput) {
+      await tx.ticketAssignee.deleteMany({ where: { ticketId } });
+      if (nextAssigneeIds.length > 0) {
+        await tx.ticketAssignee.createMany({
+          data: nextAssigneeIds.map((userId) => ({ ticketId, userId })),
         });
-        for (const commitment of linkedCommitments) {
-          if (commitment.ownerId === nextAssigneeId) continue;
-          const newEntry = await tx.dailyEntry.upsert({
-            where: {
-              sessionId_memberId: {
-                sessionId: commitment.dailyEntry.sessionId,
-                memberId: nextAssigneeId,
-              },
-            },
-            update: {},
-            create: {
-              sessionId: commitment.dailyEntry.sessionId,
-              memberId: nextAssigneeId,
-            },
-          });
-          await tx.dailyCommitment.update({
-            where: { id: commitment.id },
-            data: {
-              ownerId: nextAssigneeId,
-              dailyEntryId: newEntry.id,
-              acceptanceStatus: "PENDING_ACCEPT",
-              acceptedAt: null,
-              requestedDueDate: null,
-              negotiationNote: null,
-            },
-          });
-        }
       }
     }
 
-    return updatedTicket;
+    if (assigneesChanged) {
+      await syncTicketCommitmentsForAssignees(tx, ticket, nextAssigneeIds);
+    }
+
+    return tx.ticket.findUniqueOrThrow({
+      where: { id: ticketId },
+      include: { acceptanceCriteria: true, assignees: true },
+    });
   });
 }
 

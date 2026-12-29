@@ -110,8 +110,8 @@ export async function finalizeActionItem(input: {
           description: `Action Item từ Retro ${sprint.name}. Tiêu chí kiểm chứng: ${verificationMetric}`,
           type: "IMPROVEMENT",
           status: "TODO",
-          points: 1,
           assigneeId: input.ownerId as string,
+          assignees: { create: [{ userId: input.ownerId as string }] },
           requiresPr: false,
           acceptanceCriteria: {
             create: [{ text: verificationMetric, order: 0 }],

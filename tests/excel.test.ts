@@ -53,19 +53,19 @@ describe("Excel templates & non-PII bulk import", () => {
     }
   });
 
-  it("imports backlog tickets with AC, enforces 8-point sprint rule and RBAC", async () => {
+  it("imports backlog tickets with AC, multi-assignees and RBAC (no points column)", async () => {
     const { leader, dev, project, sprint } = await createBaseProject();
     const wb = new ExcelJS.Workbook();
     const sheet = wb.addWorksheet("Backlog");
-    sheet.addRow(["Tiêu đề", "Mô tả", "Loại", "Điểm", "Đưa vào", "Người làm", "Hạn chót", "AC"]);
-    sheet.addRow(["[MẪU] Dòng ví dụ", "", "STORY", 2, "BACKLOG", "", "", ""]);
-    sheet.addRow(["Thiết kế API giỏ hàng", "CRUD giỏ hàng", "STORY", 3, sprint.name, dev.name, "2026-01-12", "Thêm SP; Xóa SP"]);
-    sheet.addRow(["Tối ưu DB index", "", "TASK", 2, "BACKLOG", leader.name, "", "Query < 100ms"]);
-    sheet.addRow(["Ticket quá to vào sprint", "", "STORY", 8, sprint.name, dev.name, "", ""]);
+    sheet.addRow(["Tiêu đề", "Mô tả", "Loại", "Đưa vào", "Người làm", "Hạn chót", "AC"]);
+    sheet.addRow(["[MẪU] Dòng ví dụ", "", "STORY", "BACKLOG", "", "", ""]);
+    sheet.addRow(["Thiết kế API giỏ hàng", "CRUD giỏ hàng", "STORY", sprint.name, `${dev.name}; ${leader.name}`, "2026-01-12", "Thêm SP; Xóa SP"]);
+    sheet.addRow(["Tối ưu DB index", "", "TASK", "BACKLOG", leader.name, "", "Query < 100ms"]);
+    sheet.addRow(["Ticket sai người", "", "STORY", "BACKLOG", "Người Không Tồn Tại", "", ""]);
 
     const buf = await workbookToBuffer(wb);
 
-    // Developer không được đưa vào Sprint ACTIVE -> 1 lỗi RBAC + 1 lỗi 8 điểm
+    // Developer không được đưa vào Sprint ACTIVE -> 1 lỗi RBAC + 1 lỗi thành viên không tồn tại
     const devPreview = await importExcelWorkbook({
       kind: "backlog",
       projectId: project.id,
@@ -76,7 +76,7 @@ describe("Excel templates & non-PII bulk import", () => {
     expect(devPreview.validCount).toBe(1);
     expect(devPreview.errorCount).toBe(2);
 
-    // Leader: 2 dòng hợp lệ, 1 lỗi 8 điểm, 1 dòng mẫu bỏ qua
+    // Leader: 2 dòng hợp lệ (1 ticket giao 2 người + 1 backlog), 1 lỗi, 1 dòng mẫu bỏ qua
     const leaderCommit = await importExcelWorkbook({
       kind: "backlog",
       projectId: project.id,
@@ -91,13 +91,14 @@ describe("Excel templates & non-PII bulk import", () => {
 
     const tickets = await prisma.ticket.findMany({
       where: { projectId: project.id },
-      include: { acceptanceCriteria: true },
+      include: { acceptanceCriteria: true, assignees: true },
       orderBy: { code: "asc" },
     });
     expect(tickets).toHaveLength(2);
     expect(tickets[0].sprintId).toBe(sprint.id);
     expect(tickets[0].status).toBe("TODO");
     expect(tickets[0].acceptanceCriteria).toHaveLength(2);
+    expect(tickets[0].assignees.map((a) => a.userId).sort()).toEqual([dev.id, leader.id].sort());
     expect(tickets[1].sprintId).toBeNull();
     expect(tickets[1].status).toBe("BACKLOG");
   });

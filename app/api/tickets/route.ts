@@ -11,9 +11,9 @@ export async function POST(request: Request) {
       title?: string | null;
       description?: string | null;
       type?: string | null;
-      points?: number | null;
       sprintId?: string | null;
       assigneeId?: string | null;
+      assigneeIds?: string[] | null;
       targetDueDate?: string | null;
       acceptanceCriteria?: string[] | string | null;
     }>(request);
@@ -26,9 +26,9 @@ export async function POST(request: Request) {
       title: body.title,
       description: body.description,
       type: body.type,
-      points: body.points,
       sprintId: body.sprintId ?? null,
       assigneeId: body.assigneeId ?? null,
+      assigneeIds: body.assigneeIds,
       targetDueDate: body.targetDueDate ?? null,
       acceptanceCriteria: body.acceptanceCriteria ?? null,
     });

@@ -8,13 +8,14 @@ export async function POST(request: Request) {
     if (!user) return unauthorized();
     const body = await readJson<{
       projectId?: string;
-      ownerId?: string;
+      ownerId?: string | null;
+      ownerIds?: string[] | null;
       title?: string | null;
       dueDate?: string | null;
       ticketId?: string | null;
       createBoardTask?: boolean;
     }>(request);
-    if (!body.projectId || !body.ownerId) {
+    if (!body.projectId || ((!body.ownerId || !String(body.ownerId).trim()) && (!body.ownerIds || body.ownerIds.length === 0))) {
       return NextResponse.json({ error: "Thiếu dự án hoặc thành viên." }, { status: 400 });
     }
 
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
       projectId: body.projectId,
       actorId: user.id,
       ownerId: body.ownerId,
+      ownerIds: body.ownerIds,
       title: body.title,
       dueDate: body.dueDate,
       ticketId: body.ticketId,

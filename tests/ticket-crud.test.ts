@@ -8,13 +8,12 @@ beforeEach(async () => {
 });
 
 describe("CRUD Ticket (UI/Leader)", () => {
-  it("sửa nội dung, điểm, người làm, AC (thêm/xóa/tick đạt), PR; DONE khi AC/PR đủ", async () => {
+  it("sửa nội dung, người làm, AC (thêm/xóa/tick đạt), PR; DONE khi AC/PR đủ", async () => {
     const { po, leader, dev, project, sprint } = await createBaseProject();
     const ticket = await createTicket({
       projectId: project.id,
       actorId: po.id,
       title: "Ticket gốc",
-      points: 3,
       sprintId: sprint.id,
       assigneeId: dev.id,
       acceptanceCriteria: ["Tiêu chí A", "Tiêu chí B"],
@@ -25,7 +24,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       title: "Ticket đã sửa",
       description: "Mô tả mới",
       type: "TASK",
-      points: 5,
       assigneeId: leader.id,
       targetDueDate: "2026-01-30",
       prUrl: "https://github.com/kaopiz/scrum-daily-hub/pull/99",
@@ -39,8 +37,8 @@ describe("CRUD Ticket (UI/Leader)", () => {
     expect(updated.title).toBe("Ticket đã sửa");
     expect(updated.description).toBe("Mô tả mới");
     expect(updated.type).toBe("TASK");
-    expect(updated.points).toBe(5);
     expect(updated.assigneeId).toBe(leader.id);
+    expect(updated.assignees.map((a) => a.userId)).toEqual([leader.id]);
     expect(updated.targetDueDate).toBe("2026-01-30");
     expect(updated.prStatus).toBe("MERGED");
     expect(updated.prOpenedAt).not.toBeNull();
@@ -71,7 +69,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       projectId: project.id,
       actorId: leader.id,
       title: "Ticket Backlog",
-      points: 2,
     });
 
     await expect(
@@ -94,7 +91,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       projectId: project.id,
       actorId: leader.id,
       title: "Ticket Leader thêm thẳng vào sprint đang chạy",
-      points: 2,
       sprintId: sprint.id,
     });
     expect(createdInActiveByLeader.sprintId).toBe(sprint.id);
@@ -107,7 +103,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       projectId: project.id,
       actorId: leader.id,
       title: "Ticket để xóa",
-      points: 1,
     });
 
     await expect(deleteTicket(ticket.id, dev.id)).rejects.toMatchObject({ status: 403 });
@@ -122,7 +117,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       actorId: leader.id,
       title: "Card 1",
       type: "TASK",
-      points: 1,
       sprintId: sprint.id,
       acceptanceCriteria: ["AC 1"],
     });
@@ -131,7 +125,6 @@ describe("CRUD Ticket (UI/Leader)", () => {
       actorId: leader.id,
       title: "Card 2",
       type: "IMPROVEMENT",
-      points: 1,
       sprintId: sprint.id,
       acceptanceCriteria: ["AC 2"],
     });

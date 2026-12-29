@@ -173,9 +173,8 @@ export async function generateExcelTemplate(
       { header: "Tiêu đề (*)", key: "title", width: 38 },
       { header: "Mô tả", key: "description", width: 36 },
       { header: "Loại", key: "type", width: 15 },
-      { header: "Điểm (*)", key: "points", width: 12 },
       { header: "Đưa vào", key: "target", width: 22 },
-      { header: "Người làm", key: "assignee", width: 22 },
+      { header: "Người làm", key: "assignee", width: 30 },
       { header: "Hạn chót (YYYY-MM-DD)", key: "due", width: 22 },
       { header: "Tiêu chí nghiệm thu (AC)", key: "ac", width: 44 },
     ];
@@ -185,7 +184,6 @@ export async function generateExcelTemplate(
       title: "[MẪU] Xây dựng màn hình đăng nhập",
       description: "Cho phép thành viên đăng nhập bằng email và mật khẩu",
       type: "STORY",
-      points: 3,
       target: activeSprint?.name ?? "BACKLOG",
       assignee: sampleMember,
       due: addDays(today, 3),
@@ -195,7 +193,6 @@ export async function generateExcelTemplate(
       title: "[MẪU] Tối ưu truy vấn báo cáo sprint",
       description: "Giảm thời gian tải trang báo cáo dưới 500ms",
       type: "TASK",
-      points: 2,
       target: "BACKLOG",
       assignee: sampleMember,
       due: "",
@@ -205,16 +202,14 @@ export async function generateExcelTemplate(
     styleExampleRow(r2);
 
     addDropdownFromLookup(sheet, "C", "E", cTypes, true);
-    addDropdownFromLookup(sheet, "D", "F", cPoints, false);
-    addDropdownFromLookup(sheet, "E", "C", cTargets, true);
-    addDropdownFromLookup(sheet, "F", "A", cMembersAll, true);
+    addDropdownFromLookup(sheet, "D", "C", cTargets, true);
+    addDropdownFromLookup(sheet, "E", "A", cMembersAll, true);
 
     addInstructionsSheet(wb, EXCEL_KIND_META.backlog.label, project.name, [
-      "Cột bắt buộc: Tiêu đề và Điểm (chỉ nhận 1, 2, 3, 5 hoặc 8).",
-      "Ticket 8 điểm chỉ được đưa vào BACKLOG (phải tách nhỏ trước khi đưa vào Sprint).",
+      "Cột bắt buộc: Tiêu đề.",
       "Đưa vào Sprint đang chạy cần quyền Leader hoặc Product Owner.",
+      "Cột Người làm: có thể nhập 1 người hoặc nhiều người cách nhau bằng dấu chấm phẩy (;) / dấu phẩy (,).",
       "Cột Tiêu chí nghiệm thu (AC): nhập nhiều tiêu chí cách nhau bằng xuống dòng (Alt+Enter) hoặc dấu chấm phẩy (;).",
-      "Cột Người làm: chọn từ dropdown tên thành viên đã có trong dự án (có thể để trống).",
     ]);
   } else if (kind === "daily") {
     const sheet = wb.addWorksheet("Daily");
@@ -242,7 +237,7 @@ export async function generateExcelTemplate(
 
     addInstructionsSheet(wb, EXCEL_KIND_META.daily.label, project.name, [
       "Cam kết sẽ được thêm vào phiên Daily của ngày làm việc hiện tại. Khi Leader giao cho thành viên khác, việc sẽ ở trạng thái Chờ xác nhận để Dev bấm nhận hoặc báo rủi ro xin thêm hạn.",
-      "Thành viên phải chọn đúng tên trong nhóm (không gồm Product Owner). Developer chỉ được nhập cho chính mình.",
+      "Thành viên phải chọn đúng tên trong nhóm (không gồm Product Owner). Có thể nhập nhiều tên cách nhau bằng dấu ; hoặc , để giao cùng việc cho 2 người. Developer chỉ được nhập cho chính mình.",
       "Cột Hạn hoàn thành (YYYY-MM-DD): chỉ cần ngày hoàn thành (không dùng giờ). Để trống nếu xong trong hôm nay, hoặc chọn ngày lớn hơn nếu là việc kéo dài nhiều ngày.",
       "Nếu điền Mã Ticket (vd SDH-01), cam kết sẽ gắn vào ticket đó. Nếu để trống Mã Ticket và chọn Đồng bộ Sprint Board = Có (quyền Leader/PO), hệ thống tự tạo thêm 1 Task trên Sprint Board.",
     ]);

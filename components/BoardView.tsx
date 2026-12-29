@@ -58,8 +58,8 @@ function findTicket(columns: BoardColumn[], id: string): BoardTicket | null {
 function filterTicketsByAssignees(tickets: BoardTicket[], selected: string[]): BoardTicket[] {
   if (selected.length === 0) return tickets;
   return tickets.filter((ticket) => {
-    const key = ticket.assigneeId ?? UNASSIGNED_KEY;
-    return selected.includes(key);
+    if (ticket.assigneeIds.length === 0) return selected.includes(UNASSIGNED_KEY);
+    return ticket.assigneeIds.some((id) => selected.includes(id));
   });
 }
 
@@ -90,7 +90,7 @@ function TicketCardBody({
           </span>
           <span className="code">{ticket.code}</span>
         </span>
-        <span className="chip">{ticket.points} điểm</span>
+        {ticket.targetDueDate && <span className="chip">Hạn {ticket.targetDueDate.slice(8, 10)}/{ticket.targetDueDate.slice(5, 7)}</span>}
       </div>
       <h3>{ticket.title}</h3>
       <div className={`ac${done ? " done" : ""}`}>
@@ -102,12 +102,18 @@ function TicketCardBody({
         </span>
       </div>
       <div className="bcard-foot">
-        {ticket.assigneeInitials && (
-          <span className="avatar sm" title={ticket.assigneeName ?? undefined}>
-            {ticket.assigneeInitials}
+        <span className="bcard-assignees">
+          {ticket.assignees.map((assignee) => (
+            <span className="avatar sm" key={assignee.id} title={assignee.name}>
+              {assignee.initials}
+            </span>
+          ))}
+          <span className="who">
+            {ticket.assignees.length > 0
+              ? ticket.assignees.map((assignee) => assignee.name).join(", ")
+              : "Chưa giao"}
           </span>
-        )}
-        <span className="who">{ticket.assigneeName ?? "Chưa giao"}</span>
+        </span>
         {ticket.prLabel && <span className={`chip ${ticket.prTone}`}>{ticket.prLabel}</span>}
         {ticket.prOverdue && <span className="chip rose">PR quá 4h</span>}
       </div>
@@ -490,11 +496,11 @@ export function BoardView({ data }: { data: BoardData }) {
   }
 
   const doneCol = columns.find((c) => c.key === "DONE");
-  const donePoints = (doneCol?.tickets ?? []).reduce((sum, t) => sum + t.points, 0);
+  const doneCount = doneCol?.tickets.length ?? 0;
   const openTickets = columns
     .filter((c) => c.key !== "DONE")
     .reduce((sum, c) => sum + c.tickets.length, 0);
-  const unassignedCount = allTickets.filter((t) => !t.assigneeId).length;
+  const unassignedCount = allTickets.filter((t) => t.assigneeIds.length === 0).length;
 
   return (
     <>
@@ -522,7 +528,7 @@ export function BoardView({ data }: { data: BoardData }) {
         <div className="goal">
           <span className="goal-dot" />
           <span>
-            Cam kết <strong>{data.totalPoints} điểm</strong> · Đã xong <strong>{donePoints} điểm</strong>
+            Tổng <strong>{allTickets.length} thẻ</strong> · Đã xong <strong>{doneCount} thẻ</strong>
           </span>
         </div>
         <div className="metrics">
@@ -564,7 +570,7 @@ export function BoardView({ data }: { data: BoardData }) {
           </button>
           {data.members.map((member) => {
             const active = selectedAssignees.includes(member.id);
-            const count = allTickets.filter((t) => t.assigneeId === member.id).length;
+            const count = allTickets.filter((t) => t.assigneeIds.includes(member.id)).length;
             return (
               <button
                 key={member.id}
@@ -645,7 +651,7 @@ export function BoardView({ data }: { data: BoardData }) {
             col.tickets.map((t) => ({ id: t.id, code: t.code, title: t.title })),
           )}
           defaultKind="risk"
-          defaultOwnerId={reportTicket.assigneeId ?? data.currentUserId}
+          defaultOwnerId={reportTicket.assignees[0]?.id ?? data.currentUserId}
           defaultTicketId={reportTicket.id}
           contextLabel={`${reportTicket.code} · ${reportTicket.title}`}
           onClose={() => setReportTicket(null)}

@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { canManageSprintScope, getMembership } from "@/lib/domain/rbac";
-import { getPreviousSprint } from "@/lib/domain/sprints";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
 import { pad2, parseDate } from "@/lib/working-time";
 
@@ -11,9 +10,8 @@ export type BacklogTicket = {
   description: string | null;
   type: string;
   status: string;
-  points: number;
-  assigneeId: string | null;
-  assigneeName: string | null;
+  assigneeIds: string[];
+  assigneeNames: string[];
   targetDueDate: string | null;
   sprintId: string | null;
   prStatus: string | null;
@@ -32,10 +30,9 @@ export type BacklogData = {
   sprintName: string;
   sprintGoal: string;
   sprintRangeLabel: string;
-  committedPoints: number;
-  donePoints: number;
+  totalTickets: number;
+  doneTickets: number;
   daysLeft: number;
-  velocityHint: number | null;
   rows: BacklogTicket[];
   sprintRows: BacklogTicket[];
   members: { id: string; name: string }[];
@@ -59,13 +56,16 @@ function rangeLabel(startDate: string, endDate: string): string {
 }
 
 export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData> {
-  const previous = await getPreviousSprint(ctx.project.id, ctx.sprint.startDate);
   const membership = await getMembership(ctx.userId, ctx.project.id);
 
   const [backlog, sprintTickets, members, canAssignSprint] = await Promise.all([
     prisma.ticket.findMany({
       where: { projectId: ctx.project.id, sprintId: null, status: "BACKLOG" },
-      include: { acceptanceCriteria: { orderBy: { order: "asc" } }, assignee: true },
+      include: {
+        acceptanceCriteria: { orderBy: { order: "asc" } },
+        assignees: { include: { user: true }, orderBy: { createdAt: "asc" } },
+        assignee: true,
+      },
       orderBy: { code: "asc" },
     }),
     prisma.ticket.findMany({
@@ -74,7 +74,11 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
         sprintId: ctx.sprint.id,
         status: { in: ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] },
       },
-      include: { acceptanceCriteria: { orderBy: { order: "asc" } }, assignee: true },
+      include: {
+        acceptanceCriteria: { orderBy: { order: "asc" } },
+        assignees: { include: { user: true }, orderBy: { createdAt: "asc" } },
+        assignee: true,
+      },
       orderBy: { code: "asc" },
     }),
     prisma.projectMember.findMany({
@@ -85,19 +89,7 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
     canManageSprintScope(ctx.userId, ctx.project.id),
   ]);
 
-  let velocityHint: number | null = null;
-  if (previous) {
-    const done = await prisma.ticket.aggregate({
-      where: { projectId: ctx.project.id, sprintId: previous.id, status: "DONE" },
-      _sum: { points: true },
-    });
-    velocityHint = done._sum.points ?? 0;
-  }
-
-  const committedPoints = sprintTickets.reduce((sum, ticket) => sum + ticket.points, 0);
-  const donePoints = sprintTickets
-    .filter((ticket) => ticket.status === "DONE")
-    .reduce((sum, ticket) => sum + ticket.points, 0);
+  const doneTickets = sprintTickets.filter((ticket) => ticket.status === "DONE").length;
   const daysLeft = Math.max(
     0,
     Math.floor((parseDate(ctx.sprint.endDate).getTime() - parseDate(ctx.today).getTime()) / 86400000),
@@ -114,15 +106,20 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
       if (acTotal === 0) {
         statusLabel = "Thiếu AC";
         statusTone = "amber";
-      } else if (ticket.points >= 5) {
-        statusLabel = "Nên tách nhỏ";
-        statusTone = "amber";
       }
     } else {
       const meta = SPRINT_STATUS_LABELS[ticket.status] ?? { label: ticket.status, tone: "amber" as const };
       statusLabel = meta.label;
       statusTone = meta.tone;
     }
+
+    const assignees =
+      ticket.assignees.length > 0
+        ? ticket.assignees.map((item) => ({ id: item.userId, name: item.user.name }))
+        : ticket.assignee
+          ? [{ id: ticket.assignee.id, name: ticket.assignee.name }]
+          : [];
+
     return {
       id: ticket.id,
       code: ticket.code,
@@ -130,9 +127,8 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
       description: ticket.description,
       type: ticket.type,
       status: ticket.status,
-      points: ticket.points,
-      assigneeId: ticket.assigneeId,
-      assigneeName: ticket.assignee?.name ?? null,
+      assigneeIds: assignees.map((a) => a.id),
+      assigneeNames: assignees.map((a) => a.name),
       targetDueDate: ticket.targetDueDate,
       sprintId: ticket.sprintId,
       prStatus: ticket.prStatus,
@@ -156,10 +152,9 @@ export async function getBacklogData(ctx: WorkspaceContext): Promise<BacklogData
     sprintName: ctx.sprint.name,
     sprintGoal: ctx.sprint.goal,
     sprintRangeLabel: rangeLabel(ctx.sprint.startDate, ctx.sprint.endDate),
-    committedPoints,
-    donePoints,
+    totalTickets: sprintTickets.length,
+    doneTickets,
     daysLeft,
-    velocityHint,
     rows: backlog.map((ticket) => mapRow(ticket, true)),
     sprintRows: sprintTickets.map((ticket) => mapRow(ticket, false)),
     members: members.map((member) => ({ id: member.userId, name: member.user.name })),

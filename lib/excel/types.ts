@@ -19,7 +19,7 @@ export const EXCEL_KIND_META: Record<
     label: "Backlog & Sprint Tickets",
     filename: "mau-backlog-tickets.xlsx",
     description:
-      "Nhập hàng loạt User Story, Task, Bug kèm Story Point, người làm, hạn chót và tiêu chí nghiệm thu (AC).",
+      "Nhập hàng loạt User Story, Task, Bug kèm người làm (có thể nhiều người), hạn chót ngày và tiêu chí nghiệm thu (AC).",
   },
   daily: {
     label: "Giao việc Daily hôm nay",

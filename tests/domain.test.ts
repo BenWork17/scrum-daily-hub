@@ -68,7 +68,6 @@ describe("Rollover qua ngày", () => {
       actorId: leader.id,
       title: "API thanh toán",
       type: "TASK",
-      points: 2,
       sprintId: sprint.id,
       assigneeId: dev.id,
     });
@@ -137,7 +136,6 @@ describe("Rollover qua ngày", () => {
       actorId: leader.id,
       title: "Task đồng bộ người làm",
       type: "TASK",
-      points: 2,
       sprintId: sprint.id,
       assigneeId: dev.id,
     });
@@ -302,7 +300,6 @@ describe("RBAC và khóa phạm vi sprint", () => {
         projectId: project.id,
         actorId: dev.id,
         title: "Ticket lén thêm",
-        points: 2,
         sprintId: sprint.id,
       }),
     ).rejects.toMatchObject({ status: 403 });
@@ -311,7 +308,6 @@ describe("RBAC và khóa phạm vi sprint", () => {
       projectId: project.id,
       actorId: po.id,
       title: "Ticket PO thêm",
-      points: 2,
       sprintId: sprint.id,
       acceptanceCriteria: ["Tiêu chí 1"],
     });
@@ -319,17 +315,41 @@ describe("RBAC và khóa phạm vi sprint", () => {
     expect(created.code).toBe("SDH-01");
   });
 
-  it("Ticket 8 điểm không được đưa trực tiếp vào sprint", async () => {
-    const { po, project, sprint } = await createBaseProject();
-    await expect(
-      createTicket({
-        projectId: project.id,
-        actorId: po.id,
-        title: "Ticket quá lớn",
-        points: 8,
-        sprintId: sprint.id,
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+  it("một task giao cho nhiều người: lưu TicketAssignee và đồng bộ DailyCommitment khi thêm/bớt người", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const ticket = await createTicket({
+      projectId: project.id,
+      actorId: leader.id,
+      title: "Task chia nhiều người",
+      sprintId: sprint.id,
+      assigneeIds: [dev.id],
+    });
+    const commitment = await createCommitment({
+      projectId: project.id,
+      actorId: leader.id,
+      ownerId: dev.id,
+      title: "Task chia nhiều người",
+      ticketId: ticket.id,
+    });
+
+    // Thêm Leader làm người thứ 2 -> có 2 assignee và tự tạo thêm commitment cho Leader
+    const withTwo = await updateTicket(ticket.id, leader.id, { assigneeIds: [dev.id, leader.id] });
+    expect(withTwo.assignees.map((a) => a.userId).sort()).toEqual([dev.id, leader.id].sort());
+    const commitmentsTwo = await prisma.dailyCommitment.findMany({
+      where: { ticketId: ticket.id, status: "PLANNED" },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(commitmentsTwo.map((item) => item.ownerId).sort()).toEqual([dev.id, leader.id].sort());
+
+    // Bỏ Dev, chỉ còn Leader -> xóa commitment đang chờ của Dev
+    const withOne = await updateTicket(ticket.id, leader.id, { assigneeIds: [leader.id] });
+    expect(withOne.assignees.map((a) => a.userId)).toEqual([leader.id]);
+    const commitmentsOne = await prisma.dailyCommitment.findMany({
+      where: { ticketId: ticket.id, status: "PLANNED" },
+    });
+    expect(commitmentsOne).toHaveLength(1);
+    expect(commitmentsOne[0].ownerId).toBe(leader.id);
+    expect(commitmentsOne[0].id).not.toBe(commitment.id);
   });
 });
 
@@ -340,7 +360,6 @@ describe("Cổng kiểm tra DONE của ticket", () => {
       projectId: project.id,
       actorId: po.id,
       title: "Ticket có AC",
-      points: 2,
       sprintId: sprint.id,
       acceptanceCriteria: ["Tiêu chí A"],
     });

@@ -267,8 +267,21 @@ export async function getDailyBoardData(
     }),
     prisma.sprintRoleAssignment.findMany({ where: { sprintId: sprint.id } }),
     prisma.ticket.findMany({
-      where: { sprintId: sprint.id, status: "DONE", assigneeId: { in: memberIds } },
-      select: { id: true, code: true, title: true, assigneeId: true },
+      where: {
+        sprintId: sprint.id,
+        status: "DONE",
+        OR: [
+          { assigneeId: { in: memberIds } },
+          { assignees: { some: { userId: { in: memberIds } } } },
+        ],
+      },
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        assigneeId: true,
+        assignees: { select: { userId: true } },
+      },
       orderBy: { code: "asc" },
     }),
     isToday
@@ -353,7 +366,11 @@ export async function getDailyBoardData(
     const entry = entryByMember.get(member.userId);
     const sprintRoles = rolesByMember.get(member.userId) ?? [];
 
-    const memberDoneTickets = doneTickets.filter((ticket) => ticket.assigneeId === member.userId);
+    const memberDoneTickets = doneTickets.filter(
+      (ticket) =>
+        ticket.assigneeId === member.userId ||
+        ticket.assignees.some((assignee) => assignee.userId === member.userId),
+    );
     const memberDoneTicketIds = new Set(memberDoneTickets.map((ticket) => ticket.id));
     const done: DailyDoneItem[] = [
       ...memberDoneTickets.map((ticket) => ({

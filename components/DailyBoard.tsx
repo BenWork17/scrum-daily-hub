@@ -115,8 +115,8 @@ function RootCauseForm({ issueId }: { issueId: string }) {
 function AssignForm({ data }: { data: DailyBoardData }) {
   const router = useRouter();
   const selfOnly = !data.canManage;
-  const [ownerId, setOwnerId] = useState(
-    selfOnly ? data.currentUserId : (data.members[0]?.id ?? ""),
+  const [ownerIds, setOwnerIds] = useState<string[]>(
+    selfOnly ? [data.currentUserId] : data.members[0] ? [data.members[0].id] : [],
   );
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState(data.today);
@@ -130,13 +130,21 @@ function AssignForm({ data }: { data: DailyBoardData }) {
 
   useEffect(() => {
     if (selfOnly) {
-      setOwnerId(data.currentUserId);
+      setOwnerIds([data.currentUserId]);
       return;
     }
-    if (!data.members.some((member) => member.id === ownerId)) {
-      setOwnerId(data.members[0]?.id ?? "");
-    }
-  }, [data.members, data.currentUserId, ownerId, selfOnly]);
+    setOwnerIds((prev) => {
+      const valid = prev.filter((id) => data.members.some((member) => member.id === id));
+      if (valid.length > 0) return valid;
+      return data.members[0] ? [data.members[0].id] : [];
+    });
+  }, [data.members, data.currentUserId, selfOnly]);
+
+  function toggleOwner(id: string) {
+    setOwnerIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
 
   function onTicketLinkChange(nextValue: string) {
     setTicketLink(nextValue);
@@ -149,9 +157,9 @@ function AssignForm({ data }: { data: DailyBoardData }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const targetOwnerId = selfOnly ? data.currentUserId : ownerId;
-    if (!targetOwnerId) {
-      setError("Chưa có thành viên để giao việc.");
+    const targetOwnerIds = selfOnly ? [data.currentUserId] : ownerIds;
+    if (targetOwnerIds.length === 0) {
+      setError("Cần chọn ít nhất 1 thành viên nhận việc.");
       return;
     }
     if (!title.trim()) {
@@ -167,7 +175,7 @@ function AssignForm({ data }: { data: DailyBoardData }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId: data.projectId,
-          ownerId: targetOwnerId,
+          ownerIds: targetOwnerIds,
           title,
           dueDate: dueDate || data.today,
           ticketId,
@@ -180,10 +188,10 @@ function AssignForm({ data }: { data: DailyBoardData }) {
       setDueDate(data.today);
       showToast(
         createBoardTask
-          ? "Đã giao việc vào Daily và tạo Task trên Sprint Board (chờ Dev xác nhận)."
+          ? `Đã giao việc cho ${targetOwnerIds.length} người và tạo Task trên Sprint Board (chờ Dev xác nhận).`
           : selfOnly
             ? "Đã thêm việc vào Daily hôm nay."
-            : "Đã giao việc vào Daily (chờ Dev xác nhận nhận việc).",
+            : `Đã giao việc cho ${targetOwnerIds.length} người vào Daily (chờ Dev xác nhận nhận việc).`,
       );
       router.refresh();
     } catch (err) {
@@ -197,17 +205,22 @@ function AssignForm({ data }: { data: DailyBoardData }) {
     <form className="assign-bar" onSubmit={submit}>
       <span className="assign-label">{selfOnly ? "Thêm việc hôm nay" : "Giao việc hôm nay"}</span>
       {!selfOnly && (
-        <select
-          value={ownerId}
-          onChange={(event) => setOwnerId(event.target.value)}
-          aria-label="Giao cho thành viên"
-        >
-          {data.members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name}
-            </option>
-          ))}
-        </select>
+        <div className="assign-owners" role="group" aria-label="Chọn thành viên nhận việc (có thể chọn nhiều)">
+          {data.members.map((member) => {
+            const active = ownerIds.includes(member.id);
+            return (
+              <button
+                key={member.id}
+                type="button"
+                className={`assign-owner-chip${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                onClick={() => toggleOwner(member.id)}
+              >
+                {member.name}
+              </button>
+            );
+          })}
+        </div>
       )}
       <input
         type="text"
@@ -239,10 +252,10 @@ function AssignForm({ data }: { data: DailyBoardData }) {
         value={dueDate}
         min={data.today}
         onChange={(event) => setDueDate(event.target.value)}
-        aria-label="Hạn hoàn thành (chọn ngày lớn hơn nếu việc dài > 1 ngày)"
+        aria-label="Hạn hoàn thành (chỉ chọn ngày)"
         title="Hạn hoàn thành (mặc định hôm nay; chọn ngày sau nếu việc dài nhiều ngày)"
       />
-      <button className="btn primary" type="submit" disabled={saving || (!selfOnly && !ownerId)}>
+      <button className="btn primary" type="submit" disabled={saving || (!selfOnly && ownerIds.length === 0)}>
         {saving ? "Đang lưu…" : selfOnly ? "Thêm việc" : "Giao việc"}
       </button>
       {error && (

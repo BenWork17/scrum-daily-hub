@@ -16,7 +16,6 @@ import {
   type ExcelPreviewRow,
 } from "@/lib/excel/types";
 
-const VALID_POINTS = new Set([1, 2, 3, 5, 8]);
 const VALID_TYPES = new Set(["STORY", "TASK", "BUG", "IMPROVEMENT"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DMY_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
@@ -195,10 +194,9 @@ export async function importExcelWorkbook(input: {
       title: string;
       description: string | null;
       type: string;
-      points: number;
       sprintId: string | null;
       sprintLabel: string;
-      assigneeId: string | null;
+      assigneeIds: string[];
       targetDueDate: string | null;
       acceptanceCriteria: string[];
     };
@@ -207,7 +205,7 @@ export async function importExcelWorkbook(input: {
 
     for (let r = 2; r <= maxRow; r++) {
       const row = sheet.getRow(r);
-      if (isRowEmpty(row, 8)) continue;
+      if (isRowEmpty(row, 7)) continue;
 
       const title = cellToString(row.getCell(1));
       if (isExampleValue(title)) {
@@ -216,11 +214,10 @@ export async function importExcelWorkbook(input: {
       }
       const description = cellToString(row.getCell(2)) || null;
       const typeRaw = cellToString(row.getCell(3));
-      const pointsRaw = cellToString(row.getCell(4));
-      const targetRaw = cellToString(row.getCell(5));
-      const assigneeRaw = cellToString(row.getCell(6));
-      const dueParsed = parseDateCell(row.getCell(7));
-      const acRaw = cellToString(row.getCell(8));
+      const targetRaw = cellToString(row.getCell(4));
+      const assigneeRaw = cellToString(row.getCell(5));
+      const dueParsed = parseDateCell(row.getCell(6));
+      const acRaw = cellToString(row.getCell(7));
 
       const errors: string[] = [];
       if (!title) errors.push("Thiếu Tiêu đề");
@@ -228,11 +225,6 @@ export async function importExcelWorkbook(input: {
 
       const type = parseTicketType(typeRaw);
       if (!type) errors.push(`Loại "${typeRaw}" không hợp lệ (STORY/TASK/BUG/IMPROVEMENT)`);
-
-      const points = pointsRaw ? Number(pointsRaw) : 2;
-      if (!Number.isInteger(points) || !VALID_POINTS.has(points)) {
-        errors.push(`Điểm "${pointsRaw}" phải là 1, 2, 3, 5 hoặc 8`);
-      }
 
       let sprintId: string | null = null;
       let sprintLabel = "Backlog";
@@ -260,17 +252,17 @@ export async function importExcelWorkbook(input: {
         }
       }
 
-      if (sprintId && points === 8) {
-        errors.push("Ticket 8 điểm phải tách nhỏ trước khi đưa vào Sprint (hãy đặt Đưa vào = BACKLOG)");
-      }
-
-      let assigneeId: string | null = null;
-      if (assigneeRaw) {
-        const matchedMember = memberByName.get(normalizeKey(assigneeRaw));
+      const assigneeIds: string[] = [];
+      const assigneeNames = assigneeRaw
+        .split(/[;,|]/)
+        .map((name) => name.trim())
+        .filter(Boolean);
+      for (const assigneeName of assigneeNames) {
+        const matchedMember = memberByName.get(normalizeKey(assigneeName));
         if (!matchedMember) {
-          errors.push(`Không tìm thấy thành viên "${assigneeRaw}" trong dự án`);
-        } else {
-          assigneeId = matchedMember.userId;
+          errors.push(`Không tìm thấy thành viên "${assigneeName}" trong dự án`);
+        } else if (!assigneeIds.includes(matchedMember.userId)) {
+          assigneeIds.push(matchedMember.userId);
         }
       }
 
@@ -290,7 +282,7 @@ export async function importExcelWorkbook(input: {
           sheet: sheet.name,
           rowNumber: r,
           status: "valid",
-          summary: `${title} (${type} · ${points}đ → ${sprintLabel})`,
+          summary: `${title} (${type} → ${sprintLabel})`,
           detail: acList.length > 0 ? `${acList.length} tiêu chí AC` : undefined,
         });
         validItems.push({
@@ -298,10 +290,9 @@ export async function importExcelWorkbook(input: {
           title,
           description,
           type: type!,
-          points,
           sprintId,
           sprintLabel,
-          assigneeId,
+          assigneeIds,
           targetDueDate: dueParsed.value,
           acceptanceCriteria: acList,
         });
@@ -316,9 +307,8 @@ export async function importExcelWorkbook(input: {
           title: item.title,
           description: item.description,
           type: item.type,
-          points: item.points,
           sprintId: item.sprintId,
-          assigneeId: item.assigneeId,
+          assigneeIds: item.assigneeIds,
           targetDueDate: item.targetDueDate,
           acceptanceCriteria: item.acceptanceCriteria,
         });
@@ -340,8 +330,8 @@ export async function importExcelWorkbook(input: {
     const ticketByCode = new Map(projectTickets.map((t) => [t.code.toUpperCase(), t.id]));
 
     type PreparedCommitment = {
-      ownerId: string;
-      ownerName: string;
+      ownerIds: string[];
+      ownerNames: string[];
       title: string;
       dueDate: string | null;
       ticketId: string | null;
@@ -369,23 +359,36 @@ export async function importExcelWorkbook(input: {
       if (!title) errors.push("Thiếu Nội dung công việc");
       if (title.length > 200) errors.push("Nội dung công việc tối đa 200 ký tự");
 
-      let ownerId = input.actorId;
-      let ownerName = project.members.find((m) => m.userId === input.actorId)?.user.name ?? "";
-      if (memberRaw) {
-        const matched = memberByName.get(normalizeKey(memberRaw));
-        if (!matched) {
-          errors.push(`Không tìm thấy thành viên "${memberRaw}" trong dự án`);
-        } else if (matched.role === "PRODUCT_OWNER") {
-          errors.push("Product Owner không có dòng Daily");
+      const ownerIds: string[] = [];
+      const ownerNames: string[] = [];
+      const requestedNames = memberRaw
+        .split(/[;,|]/)
+        .map((name) => name.trim())
+        .filter(Boolean);
+
+      if (requestedNames.length === 0) {
+        const actorMember = project.members.find((m) => m.userId === input.actorId);
+        if (!actorMember || actorMember.role === "PRODUCT_OWNER") {
+          errors.push("Cần chọn tên Thành viên nhận việc");
         } else {
-          ownerId = matched.userId;
-          ownerName = matched.user.name;
+          ownerIds.push(input.actorId);
+          ownerNames.push(actorMember.user.name);
         }
-      } else if (membership.role === "PRODUCT_OWNER") {
-        errors.push("Cần chọn tên Thành viên nhận việc");
+      } else {
+        for (const name of requestedNames) {
+          const matched = memberByName.get(normalizeKey(name));
+          if (!matched) {
+            errors.push(`Không tìm thấy thành viên "${name}" trong dự án`);
+          } else if (matched.role === "PRODUCT_OWNER") {
+            errors.push("Product Owner không có dòng Daily");
+          } else if (!ownerIds.includes(matched.userId)) {
+            ownerIds.push(matched.userId);
+            ownerNames.push(matched.user.name);
+          }
+        }
       }
 
-      if (ownerId !== input.actorId && !canDaily) {
+      if (ownerIds.some((id) => id !== input.actorId) && !canDaily) {
         errors.push("Chỉ Leader, PO hoặc Scrum Master được giao việc cho người khác");
       }
       if (dueParsed.error) errors.push(dueParsed.error);
@@ -410,7 +413,7 @@ export async function importExcelWorkbook(input: {
           sheet: sheet.name,
           rowNumber: r,
           status: "error",
-          summary: `${memberRaw || ownerName}: ${title || "(Trống)"}`,
+          summary: `${memberRaw || ownerNames.join(", ")}: ${title || "(Trống)"}`,
           error: errors.join("; "),
         });
       } else {
@@ -418,7 +421,7 @@ export async function importExcelWorkbook(input: {
           sheet: sheet.name,
           rowNumber: r,
           status: "valid",
-          summary: `${ownerName} — ${title}`,
+          summary: `${ownerNames.join(", ")} — ${title}`,
           detail: [
             dueParsed.value && dueParsed.value > today ? `Hạn ${dueParsed.value}` : null,
             ticketCodeRaw ? `Gắn ${ticketCodeRaw}` : null,
@@ -428,8 +431,8 @@ export async function importExcelWorkbook(input: {
             .join(" · ") || undefined,
         });
         validItems.push({
-          ownerId,
-          ownerName,
+          ownerIds,
+          ownerNames,
           title,
           dueDate: dueParsed.value,
           ticketId,
@@ -443,13 +446,13 @@ export async function importExcelWorkbook(input: {
         await createCommitment({
           projectId: project.id,
           actorId: input.actorId,
-          ownerId: item.ownerId,
+          ownerIds: item.ownerIds,
           title: item.title,
           dueDate: item.dueDate,
           ticketId: item.ticketId,
           createBoardTask: item.createBoardTask,
         });
-        importedCount++;
+        importedCount += item.ownerIds.length;
       }
     }
   }

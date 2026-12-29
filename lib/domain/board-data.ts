@@ -3,6 +3,12 @@ import { canManageSprintScope } from "@/lib/domain/rbac";
 import type { WorkspaceContext } from "@/lib/domain/workspace";
 import { pad2, parseDate, scheduleOf, workingMinutesBetween } from "@/lib/working-time";
 
+export type BoardAssignee = {
+  id: string;
+  name: string;
+  initials: string;
+};
+
 export type BoardTicket = {
   id: string;
   code: string;
@@ -10,10 +16,8 @@ export type BoardTicket = {
   description: string | null;
   type: string;
   status: string;
-  points: number;
-  assigneeId: string | null;
-  assigneeName: string | null;
-  assigneeInitials: string | null;
+  assigneeIds: string[];
+  assignees: BoardAssignee[];
   targetDueDate: string | null;
   sprintId: string | null;
   order: number;
@@ -39,8 +43,8 @@ export type BoardData = {
   sprintId: string;
   sprintName: string;
   rangeLabel: string;
-  totalPoints: number;
-  donePoints: number;
+  totalTickets: number;
+  doneTickets: number;
   openTickets: number;
   overduePr: number;
   canAssignSprint: boolean;
@@ -56,10 +60,10 @@ const COLUMN_DEFS: Array<{ key: string; label: string; dotColor: string }> = [
   { key: "DONE", label: "Hoàn tất", dotColor: "#10b981" },
 ];
 
-function initialsOf(name: string | undefined | null): string | null {
-  if (!name) return null;
+function initialsOf(name: string | undefined | null): string {
+  if (!name) return "?";
   const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return null;
+  if (words.length === 0) return "?";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
@@ -84,6 +88,7 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
       },
       include: {
         acceptanceCriteria: { orderBy: { order: "asc" } },
+        assignees: { include: { user: true }, orderBy: { createdAt: "asc" } },
         assignee: true,
       },
       orderBy: [{ order: "asc" }, { code: "asc" }],
@@ -121,6 +126,23 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
     }
     if (prOverdue) overduePr++;
 
+    const assignees: BoardAssignee[] =
+      ticket.assignees.length > 0
+        ? ticket.assignees.map((item) => ({
+            id: item.userId,
+            name: item.user.name,
+            initials: initialsOf(item.user.name),
+          }))
+        : ticket.assignee
+          ? [
+              {
+                id: ticket.assignee.id,
+                name: ticket.assignee.name,
+                initials: initialsOf(ticket.assignee.name),
+              },
+            ]
+          : [];
+
     const view: BoardTicket = {
       id: ticket.id,
       code: ticket.code,
@@ -128,10 +150,8 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
       description: ticket.description,
       type: ticket.type,
       status: ticket.status,
-      points: ticket.points,
-      assigneeId: ticket.assigneeId,
-      assigneeName: ticket.assignee?.name ?? null,
-      assigneeInitials: initialsOf(ticket.assignee?.name),
+      assigneeIds: assignees.map((a) => a.id),
+      assignees,
       targetDueDate: ticket.targetDueDate,
       sprintId: ticket.sprintId,
       order: ticket.order,
@@ -151,18 +171,13 @@ export async function getBoardData(ctx: WorkspaceContext): Promise<BoardData> {
     if (views[ticket.status]) views[ticket.status].push(view);
   }
 
-  const totalPoints = tickets.reduce((sum, ticket) => sum + ticket.points, 0);
-  const donePoints = tickets
-    .filter((ticket) => ticket.status === "DONE")
-    .reduce((sum, ticket) => sum + ticket.points, 0);
-
   return {
     projectId: ctx.project.id,
     sprintId: ctx.sprint.id,
     sprintName: ctx.sprint.name,
     rangeLabel: rangeLabel(ctx.sprint.startDate, ctx.sprint.endDate),
-    totalPoints,
-    donePoints,
+    totalTickets: tickets.length,
+    doneTickets: tickets.filter((ticket) => ticket.status === "DONE").length,
     openTickets: tickets.filter((ticket) => ticket.status !== "DONE").length,
     overduePr,
     canAssignSprint,

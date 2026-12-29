@@ -12,8 +12,7 @@ type TicketInitial = {
   description: string | null;
   type: string;
   status: string;
-  points: number;
-  assigneeId: string | null;
+  assigneeIds: string[];
   targetDueDate: string | null;
   sprintId: string | null;
   prStatus: string | null;
@@ -62,8 +61,7 @@ export function TicketDialog({
   const [title, setTitle] = useState(ticket?.title ?? "");
   const [description, setDescription] = useState(ticket?.description ?? "");
   const [type, setType] = useState(ticket?.type ?? "STORY");
-  const [points, setPoints] = useState(ticket?.points ?? 2);
-  const [assigneeId, setAssigneeId] = useState(ticket?.assigneeId ?? "");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(ticket?.assigneeIds ?? []);
   const [destination, setDestination] = useState<"backlog" | "sprint">(
     ticket
       ? ticket.sprintId
@@ -93,6 +91,12 @@ export function TicketDialog({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  function toggleAssignee(id: string) {
+    setAssigneeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
 
   function addAcRow() {
     setAcRows((rows) => [...rows, { text: "", passed: false }]);
@@ -138,9 +142,8 @@ export function TicketDialog({
             title,
             description,
             type,
-            points,
             sprintId: destination === "sprint" ? sprintId : null,
-            assigneeId: assigneeId || null,
+            assigneeIds,
             targetDueDate: targetDueDate || null,
             acceptanceCriteria: cleanAc.map((row) => row.text),
           }),
@@ -156,8 +159,7 @@ export function TicketDialog({
             title,
             description,
             type,
-            points,
-            assigneeId: assigneeId || null,
+            assigneeIds,
             sprintId: destination === "sprint" ? sprintId : null,
             status: destination === "sprint" ? status : undefined,
             targetDueDate: targetDueDate || null,
@@ -202,7 +204,7 @@ export function TicketDialog({
             <h2 id="ticket-dialog-title">{mode === "edit" ? "Sửa ticket" : "Tạo User Story"}</h2>
             <p className="dialog-sub">
               {mode === "edit"
-                ? "Cập nhật nội dung, điểm, người làm, trạng thái, PR và tiêu chí nghiệm thu."
+                ? "Cập nhật nội dung, người làm, trạng thái, PR và tiêu chí nghiệm thu."
                 : "Mỗi tiêu chí nghiệm thu là một dòng — dùng để kiểm tra Có/Không khi Demo."}
             </p>
           </div>
@@ -232,19 +234,6 @@ export function TicketDialog({
               </select>
             </label>
             <label className="field">
-              <span>Story Point</span>
-              <select value={points} onChange={(event) => setPoints(Number(event.target.value))}>
-                <option value={1}>1 điểm</option>
-                <option value={2}>2 điểm</option>
-                <option value={3}>3 điểm</option>
-                <option value={5}>5 điểm · cân nhắc tách nhỏ</option>
-                <option value={8}>8 điểm · cần tách nhỏ</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="inline-field">
-            <label className="field">
               <span>Đưa vào</span>
               <select
                 value={destination}
@@ -257,22 +246,38 @@ export function TicketDialog({
                 </option>
               </select>
             </label>
-            <label className="field">
-              <span>Người làm (tuỳ chọn)</span>
-              <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
-                <option value="">Chưa giao</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          </div>
+
+          <div className="field">
+            <span>Người làm (chọn 1 hoặc nhiều người)</span>
+            <div className="assignee-picker" role="group" aria-label="Chọn người làm ticket">
+              {members.map((member) => {
+                const checked = assigneeIds.includes(member.id);
+                return (
+                  <label
+                    key={member.id}
+                    className={`assignee-option${checked ? " is-selected" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAssignee(member.id)}
+                    />
+                    <span>{member.name}</span>
+                  </label>
+                );
+              })}
+              {members.length === 0 && (
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  Chưa có thành viên trong dự án
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="inline-field">
             <label className="field">
-              <span>Hạn chót (tuỳ chọn)</span>
+              <span>Hạn chót (chỉ chọn ngày)</span>
               <input
                 type="date"
                 value={targetDueDate}
@@ -356,8 +361,8 @@ export function TicketDialog({
           </div>
 
           <p className="form-hint">
-            Leader và Product Owner được đưa ticket vào/rời sprint đang chạy. Ticket 8 điểm phải tách nhỏ trước khi vào
-            sprint. Trạng thái Đạt của AC có thể tick ngay trong danh sách trên khi sửa ticket.
+            Leader và Product Owner được đưa ticket vào/rời sprint đang chạy. Có thể chọn nhiều người làm cho cùng
+            một ticket. Trạng thái Đạt của AC có thể tick ngay trong danh sách trên khi sửa ticket.
           </p>
 
           {error && (

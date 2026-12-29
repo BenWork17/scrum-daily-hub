@@ -78,7 +78,11 @@ export async function getRetroData(ctx: WorkspaceContext): Promise<RetroData> {
   });
   const doneTickets = await prisma.ticket.findMany({
     where: { projectId: ctx.project.id, sprintId: ctx.sprint.id, status: "DONE" },
-    include: { acceptanceCriteria: true, assignee: true },
+    include: {
+      acceptanceCriteria: true,
+      assignee: true,
+      assignees: { include: { user: true }, orderBy: { createdAt: "asc" } },
+    },
     orderBy: { code: "asc" },
   });
   const members = await prisma.projectMember.findMany({
@@ -120,7 +124,10 @@ export async function getRetroData(ctx: WorkspaceContext): Promise<RetroData> {
       title: ticket.title,
       acPassed: ticket.acceptanceCriteria.filter((ac) => ac.passed).length,
       acTotal: ticket.acceptanceCriteria.length,
-      assigneeName: ticket.assignee?.name ?? null,
+      assigneeName:
+        ticket.assignees.length > 0
+          ? ticket.assignees.map((item) => item.user.name).join(", ")
+          : ticket.assignee?.name ?? null,
     })),
     members: members.map((member) => ({ id: member.userId, name: member.user.name })),
     canManage,

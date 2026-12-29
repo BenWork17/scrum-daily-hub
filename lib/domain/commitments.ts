@@ -7,15 +7,15 @@ import { currentWorkDate, formatDate, parseDate } from "@/lib/working-time";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Leader/PO/SM giao việc Daily cho một thành viên (hoặc thành viên tự thêm cho mình).
- * Hỗ trợ việc nhiều ngày qua `dueDate` (>= ngày giao). Khi giao cho người khác, trạng thái
- * nhận việc là `PENDING_ACCEPT` để Dev xác nhận hoặc báo rủi ro xin thêm thời gian.
- * Deadline chỉ theo ngày hoàn thành (`dueDate`), không dùng giờ mục tiêu.
+ * Leader/PO/SM giao việc Daily cho một hoặc nhiều thành viên (hoặc tự thêm cho mình).
+ * Hỗ trợ giao 1 ticket/task cho nhiều người. Deadline chỉ theo ngày hoàn thành (`dueDate`).
+ * Khi giao cho người khác, trạng thái nhận việc là `PENDING_ACCEPT` để Dev xác nhận hoặc xin thêm hạn.
  */
 export async function createCommitment(input: {
   projectId: string;
   actorId: string;
-  ownerId: string;
+  ownerId?: string | null;
+  ownerIds?: string[] | null;
   title?: string | null;
   dueDate?: string | null;
   ticketId?: string | null;
@@ -30,12 +30,22 @@ export async function createCommitment(input: {
   const actorMembership = await getMembership(input.actorId, input.projectId);
   if (!actorMembership) throw new DomainError("Bạn không phải thành viên dự án", 403);
 
-  const owner = await prisma.projectMember.findUnique({
-    where: { projectId_userId: { projectId: input.projectId, userId: input.ownerId } },
-  });
-  if (!owner) throw new DomainError("Người được giao không thuộc dự án", 400);
-  if (owner.role === "PRODUCT_OWNER") {
-    throw new DomainError("Product Owner không có dòng Daily; hãy giao cho thành viên nhóm", 400);
+  const ownerIds =
+    input.ownerIds && input.ownerIds.length > 0
+      ? Array.from(new Set(input.ownerIds.map((id) => (id ?? "").trim()).filter(Boolean)))
+      : input.ownerId
+        ? [input.ownerId]
+        : [];
+  if (ownerIds.length === 0) throw new DomainError("Cần chọn ít nhất 1 thành viên nhận việc", 400);
+
+  for (const ownerId of ownerIds) {
+    const owner = await prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: input.projectId, userId: ownerId } },
+    });
+    if (!owner) throw new DomainError("Người được giao không thuộc dự án", 400);
+    if (owner.role === "PRODUCT_OWNER") {
+      throw new DomainError("Product Owner không có dòng Daily; hãy giao cho thành viên nhóm", 400);
+    }
   }
 
   const title = (input.title ?? "").trim();
@@ -63,7 +73,8 @@ export async function createCommitment(input: {
   });
   if (!sprint) throw new DomainError("Chưa có sprint đang chạy", 400);
 
-  if (input.actorId !== input.ownerId) {
+  const assignsOthers = ownerIds.some((ownerId) => ownerId !== input.actorId);
+  if (assignsOthers) {
     const allowed = await canManageDaily(input.actorId, input.projectId, sprint.id);
     if (!allowed) {
       throw new DomainError("Chỉ Leader, Product Owner hoặc Scrum Master được giao việc cho người khác", 403);
@@ -74,15 +85,19 @@ export async function createCommitment(input: {
   if (linkedTicketId) {
     const ticket = await prisma.ticket.findFirst({
       where: { id: linkedTicketId, projectId: input.projectId },
-      select: { id: true, assigneeId: true },
+      select: { id: true },
     });
     if (!ticket) throw new DomainError("Ticket liên kết không thuộc dự án", 400);
-    if (ticket.assigneeId !== input.ownerId) {
-      await prisma.ticket.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.ticket.update({
         where: { id: ticket.id },
-        data: { assigneeId: input.ownerId },
+        data: { assigneeId: ownerIds[0] ?? null },
       });
-    }
+      await tx.ticketAssignee.deleteMany({ where: { ticketId: ticket.id } });
+      await tx.ticketAssignee.createMany({
+        data: ownerIds.map((userId) => ({ ticketId: ticket.id, userId })),
+      });
+    });
   } else if (input.createBoardTask) {
     const allowedScope = await canManageSprintScope(input.actorId, input.projectId);
     if (!allowedScope) {
@@ -97,10 +112,12 @@ export async function createCommitment(input: {
         title,
         type: "TASK",
         status: "TODO",
-        points: 1,
-        assigneeId: input.ownerId,
+        assigneeId: ownerIds[0] ?? null,
         requiresPr: false,
         targetDueDate: effectiveDueDate,
+        assignees: {
+          create: ownerIds.map((userId) => ({ userId })),
+        },
       },
       select: { id: true },
     });
@@ -113,27 +130,55 @@ export async function createCommitment(input: {
     create: { sprintId: sprint.id, date: today },
   });
 
-  const entry = await prisma.dailyEntry.upsert({
-    where: { sessionId_memberId: { sessionId: session.id, memberId: input.ownerId } },
-    update: {},
-    create: { sessionId: session.id, memberId: input.ownerId },
-  });
+  const createdCommitments = [];
+  for (const ownerId of ownerIds) {
+    const entry = await prisma.dailyEntry.upsert({
+      where: { sessionId_memberId: { sessionId: session.id, memberId: ownerId } },
+      update: {},
+      create: { sessionId: session.id, memberId: ownerId },
+    });
 
-  const isSelfAssigned = input.actorId === input.ownerId;
+    if (linkedTicketId) {
+      const existing = await prisma.dailyCommitment.findFirst({
+        where: {
+          dailyEntryId: entry.id,
+          ticketId: linkedTicketId,
+          status: "PLANNED",
+        },
+        orderBy: { createdAt: "asc" },
+      });
+      if (existing) {
+        const updated = await prisma.dailyCommitment.update({
+          where: { id: existing.id },
+          data: {
+            title,
+            dueDate: effectiveDueDate,
+            ownerId,
+          },
+        });
+        createdCommitments.push(updated);
+        continue;
+      }
+    }
 
-  return prisma.dailyCommitment.create({
-    data: {
-      dailyEntryId: entry.id,
-      ticketId: linkedTicketId,
-      ownerId: input.ownerId,
-      workDate: today,
-      dueDate: effectiveDueDate,
-      title,
-      status: "PLANNED",
-      acceptanceStatus: isSelfAssigned ? "ACCEPTED" : "PENDING_ACCEPT",
-      acceptedAt: isSelfAssigned ? new Date() : null,
-    },
-  });
+    const isSelfAssigned = input.actorId === ownerId;
+    const commitment = await prisma.dailyCommitment.create({
+      data: {
+        dailyEntryId: entry.id,
+        ticketId: linkedTicketId,
+        ownerId,
+        workDate: today,
+        dueDate: effectiveDueDate,
+        title,
+        status: "PLANNED",
+        acceptanceStatus: isSelfAssigned ? "ACCEPTED" : "PENDING_ACCEPT",
+        acceptedAt: isSelfAssigned ? new Date() : null,
+      },
+    });
+    createdCommitments.push(commitment);
+  }
+
+  return createdCommitments[0];
 }
 
 /** Xóa cam kết (dùng khi Leader giao nhầm), chặn xóa nếu cam kết đã sinh Issue. */
