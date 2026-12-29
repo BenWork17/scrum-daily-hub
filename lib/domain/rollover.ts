@@ -101,8 +101,13 @@ export async function runDayRollover(projectId: string, today: string): Promise<
       });
       for (const ticket of overdueTickets) {
         if (!ticket.assigneeId) continue;
-        const existingIssue = await tx.issue.findUnique({
-          where: { sourceTicketId: ticket.id },
+        const existingIssue = await tx.issue.findFirst({
+          where: {
+            projectId,
+            ticketId: ticket.id,
+            originType: { in: ["AUTO_OVERDUE_COMMITMENT", "AUTO_OVERDUE_TICKET"] },
+          },
+          select: { id: true },
         });
         if (existingIssue) continue;
         const sprintId = activeSprint?.id ?? ticket.sprintId;

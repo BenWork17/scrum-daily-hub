@@ -207,13 +207,65 @@ export async function updateIssue(
 
   if (Object.keys(update).length === 0) return issue;
 
-  const updated = await prisma.issue.update({ where: { id: issueId }, data: update });
-  if (notes.length > 0) {
-    await prisma.issueEvent.create({
-      data: { issueId, eventType: "ISSUE_UPDATED", note: notes.join("; "), actorId },
-    });
-  }
-  return updated;
+  const resolving = data.status === "RESOLVED" || data.status === "CLOSED";
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.issue.update({ where: { id: issueId }, data: update });
+    if (notes.length > 0) {
+      await tx.issueEvent.create({
+        data: { issueId, eventType: "ISSUE_UPDATED", note: notes.join("; "), actorId },
+      });
+    }
+
+    // Khi đánh dấu đã xử lý Issue quá hạn: đưa công việc nguồn về trạng thái hoàn thành (cột "Đã xong")
+    if (resolving && issue.originType.startsWith("AUTO_OVERDUE")) {
+      const now = new Date();
+      let ticketIdToComplete: string | null = issue.sourceTicketId ?? issue.ticketId ?? null;
+
+      if (issue.sourceCommitmentId) {
+        const commitment = await tx.dailyCommitment.findUnique({
+          where: { id: issue.sourceCommitmentId },
+          select: { id: true, ticketId: true, acceptedAt: true },
+        });
+        if (commitment) {
+          await tx.dailyCommitment.update({
+            where: { id: commitment.id },
+            data: {
+              status: "COMPLETED",
+              completedAt: now,
+              acceptanceStatus: "ACCEPTED",
+              acceptedAt: commitment.acceptedAt ?? now,
+              requestedDueDate: null,
+              negotiationNote: null,
+            },
+          });
+          if (!ticketIdToComplete && commitment.ticketId) {
+            ticketIdToComplete = commitment.ticketId;
+          }
+        }
+      }
+
+      if (ticketIdToComplete) {
+        const sourceTicket = await tx.ticket.findUnique({
+          where: { id: ticketIdToComplete },
+          include: { acceptanceCriteria: true },
+        });
+        if (
+          sourceTicket &&
+          sourceTicket.status !== "DONE" &&
+          !sourceTicket.requiresPr &&
+          sourceTicket.acceptanceCriteria.every((ac) => ac.passed)
+        ) {
+          await tx.ticket.update({
+            where: { id: sourceTicket.id },
+            data: { status: "DONE", doneAt: now },
+          });
+        }
+      }
+    }
+
+    return updated;
+  });
 }
 
 /**

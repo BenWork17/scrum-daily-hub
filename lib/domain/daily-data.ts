@@ -15,6 +15,7 @@ import {
   nextWorkingDay,
   previousWorkingDay,
   scheduleOf,
+  startOfDateInAppTz,
   workingMinutesBetween,
   type WorkSchedule,
 } from "@/lib/working-time";
@@ -223,6 +224,7 @@ export async function getDailyBoardData(
   }
 
   const previousDay = previousWorkingDay(targetDate, holidays);
+  const targetDayStart = startOfDateInAppTz(targetDate);
   const [
     entries,
     multiDayCommitments,
@@ -292,7 +294,11 @@ export async function getDailyBoardData(
         status: "COMPLETED",
         ownerId: { in: memberIds },
         dailyEntry: { session: { sprint: { projectId: project.id } } },
-        OR: [{ workDate: previousDay }, { dueDate: previousDay }],
+        OR: [
+          { workDate: previousDay },
+          { dueDate: previousDay },
+          { AND: [{ workDate: { lt: targetDate } }, { completedAt: { gte: targetDayStart } }] },
+        ],
       },
       include: { ticket: true },
       orderBy: { createdAt: "asc" },
@@ -347,16 +353,20 @@ export async function getDailyBoardData(
     const entry = entryByMember.get(member.userId);
     const sprintRoles = rolesByMember.get(member.userId) ?? [];
 
+    const memberDoneTickets = doneTickets.filter((ticket) => ticket.assigneeId === member.userId);
+    const memberDoneTicketIds = new Set(memberDoneTickets.map((ticket) => ticket.id));
     const done: DailyDoneItem[] = [
-      ...doneTickets
-        .filter((ticket) => ticket.assigneeId === member.userId)
-        .map((ticket) => ({
-          key: `ticket-${ticket.id}`,
-          title: ticket.title,
-          code: ticket.code,
-        })),
+      ...memberDoneTickets.map((ticket) => ({
+        key: `ticket-${ticket.id}`,
+        title: ticket.title,
+        code: ticket.code,
+      })),
       ...previousDoneCommitments
-        .filter((commitment) => commitment.ownerId === member.userId)
+        .filter(
+          (commitment) =>
+            commitment.ownerId === member.userId &&
+            !(commitment.ticketId && memberDoneTicketIds.has(commitment.ticketId)),
+        )
         .map((commitment) => ({
           key: `commitment-${commitment.id}`,
           title: commitment.title,

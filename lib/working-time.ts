@@ -32,6 +32,33 @@ export function formatDateInAppTz(date: Date, timeZone: string = APP_TIMEZONE): 
   return `${y}-${m}-${d}`;
 }
 
+/** Mốc 00:00 của ngày YYYY-MM-DD theo múi giờ làm việc của nhóm (dạng Date UTC). */
+export function startOfDateInAppTz(dateStr: string, timeZone: string = APP_TIMEZONE): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(guess));
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const localAsUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  const offset = localAsUtc - guess;
+  return new Date(guess - offset);
+}
+
 /** HH:mm theo múi giờ làm việc của nhóm (mặc định Asia/Ho_Chi_Minh, UTC+7). */
 export function formatTimeInAppTz(date: Date, timeZone: string = APP_TIMEZONE): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
