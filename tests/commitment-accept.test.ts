@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { createCommitment } from "@/lib/domain/commitments";
+import { checkInMember } from "@/lib/domain/daily";
 import { getDailyBoardData } from "@/lib/domain/daily-data";
 import { updateCommitment } from "@/lib/domain/issues";
 import { currentWorkDate } from "@/lib/working-time";
@@ -95,5 +96,20 @@ describe("Dev xác nhận nhận việc, hoàn tác và khóa ô tick hoàn thà
     await expect(
       updateCommitment(c.id, dev.id, { action: "UNACCEPT" })
     ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("dev tự check-in chỉ đánh dấu đúng 1 người, không lan sang thành viên khác", async () => {
+    const { leader, dev, project, sprint } = await createBaseProject();
+    const today = currentWorkDate(new Date(), new Set());
+
+    await checkInMember({ projectId: project.id, actorId: dev.id, memberId: dev.id });
+
+    const board = await getDailyBoardData(
+      makeCtx(leader.id, "LEADER", project, sprint, today),
+      today,
+    );
+    expect(board.stats.attendance).toBe(1);
+    expect(board.members.find((m) => m.id === dev.id)?.checkedInLabel).not.toBeNull();
+    expect(board.members.find((m) => m.id === leader.id)?.checkedInLabel).toBeNull();
   });
 });
